@@ -2888,6 +2888,62 @@ def _user_prompt_seeds_the_first_real_request():
                  f"resume token was recorded as the session's opening signal, "
                  f"which the SessionStart RESUME PROTOCOL auto-executes")
             n += 1
+        # HARNESS TURNS are scaffolding too (Unreleased). Measured on a real
+        # project: §1 was a `<browser_instruction># Claude in Chrome …` block
+        # another plugin put into the first user turn, and a background
+        # task's `[SYSTEM NOTIFICATION - NOT USER INPUT]` turn is filed as a
+        # user turn as well. The predicate first, each case with the control
+        # that keeps a person's words …
+        from hooks.user_prompt import strip_scaffolding
+        from hooks import pre_compact as _pc
+        _note = "[SYSTEM NOTIFICATION - NOT USER INPUT]\nBackground task done"
+        _browser = ("<browser_instruction># Claude in Chrome browser "
+                    "automation\nuse the tabs tool</browser_instruction>")
+        _mid = "why does [SYSTEM NOTIFICATION - NOT USER INPUT] appear here"
+        for text, want in (
+                (_note, ""),
+                ("  " + _note, ""),
+                ("<task-notification>build finished</task-notification>", ""),
+                ("<system-reminder>ack the read</system-reminder>", ""),
+                (_browser, ""),
+                (_browser + "\nfix the release gate", "fix the release gate"),
+                (_mid, _mid),
+                # An invisible lead (BOM, zero-width space) is no opening.
+                ("﻿" + _note, ""),
+                ("​" + _note, ""),
+                # A reminder block BEFORE the notification line: the raw
+                # text opens with the tag, so only the check on the
+                # block-stripped body sees the harness turn.
+                ("<system-reminder>x</system-reminder>\n" + _note, ""),
+                # A tag PAIR quoted inside a real question is stripped with
+                # its content; the question's own words stay (INV-129).
+                ("why is <system-reminder>x</system-reminder> shown twice",
+                 "why is  shown twice")):
+            got = strip_scaffolding(text).strip()
+            assert got == want, (f"strip_scaffolding({text[:60]!r}) = "
+                                 f"{got!r}, expected {want!r}")
+            n += 1
+        # … then the transcript ingress past two harness records …
+        _fu = _pc._first_user_request([
+            {"message": {"role": "user", "content": _browser}},
+            {"message": {"role": "user",
+                         "content": [{"type": "text", "text": _note}]}},
+            {"message": {"role": "user", "content": "please fix the gate"}}])
+        assert _fu == "please fix the gate", \
+            (f"_first_user_request stored {_fu!r}: a harness record became "
+             f"the session's request")
+        # … and the live ingress, through the real hook: neither harness turn
+        # seeds §1, the person's first prompt after them does.
+        proj = box / "harness"
+        proj.mkdir()
+        for text in (_browser, _note):
+            _prompt(proj, "harness-1", text)
+            assert _sec1(proj) in (None, ""), \
+                f"a harness turn became PROGRESS.md §1: {_sec1(proj)!r}"
+        _prompt(proj, "harness-1", "Port the exporter to streaming writes")
+        assert _sec1(proj) == "Port the exporter to streaming writes", \
+            f"the first typed request after harness turns: {_sec1(proj)!r}"
+        n += 2
         # The new per-session marker must be swept by an uninstall; an
         # unregistered prefix leaks into %TEMP% forever.
         inst = (REPO / "cc_memory" / "ui" / "installer.py").read_text(
@@ -3301,8 +3357,9 @@ def test_project_root_anchoring():
           f"seed nothing, the first REAL prompt seeds even on a later turn, a "
           f"path-shaped request keeps its slash, and the seed happens at most "
           f"ONCE per session \u2014 a later real turn, a scaffolding turn and an "
-          f"entirely-private turn each leave \u00a71 and trigger_type alone); "
-          f"BOTH ingresses share ONE predicate")
+          f"entirely-private turn each leave \u00a71 and trigger_type alone; "
+          f"a harness turn \u2014 notification, injected block \u2014 is no "
+          f"request on either ingress); BOTH ingresses share ONE predicate")
     n_spell = _cli_opt_out_gate()
     print(f"[OK] CLI opt-out gate: {n_spell} --project spellings (including "
           f"the blank ones) refused for a listed project on the real CLI, no "
@@ -5695,6 +5752,133 @@ def _injection_fits_the_hook_cap(pkg):
     return len(uncut), man["total_chars"], n_cut
 
 
+# A topic line with no body: the heading and at most a dozen characters, the
+# shape 19 lines of a real injection had (`**[name]** (no-L...`).
+_BARE_TOPIC_RE = re.compile(r"^\*\*\[[^\]]+\]\*\*\s*\S{0,12}$")
+
+
+def _injection_items_keep_a_body(pkg):
+    """(§10c) every item the injection shows has a body, and no item takes
+    its layer (Unreleased).
+
+    Measured on a real project with 2 285 topics: the topics layer divided its
+    share by the number of TOPICS, so each got `max(8, 4 000 // 2 285)` = 8
+    characters and the model received 19 headings followed by `(no-L...`; a
+    standing directive whose `demand` the project used as an append ledger
+    printed whole; and a long PROGRESS §1 pushed §2-§4 past the digest's cut.
+    The fixture is that store in small: 2 300 no-model topics and 30 real
+    ones, a ledger directive with 28 dated entries beside four short ones, a
+    5 000-character request, and one critical row 3 600 characters long."""
+    from core.announce import CONTEXT_CAP_CHARS
+    from core.prompts import (FALLBACK_SUMMARY_PREFIX, LEDGER_ELIDED,
+                              TOPICS_OMITTED_NOTE)
+    from hooks import session_start as ss
+    root = Path(tempfile.mkdtemp(prefix="ccm-body-"))
+    db, pid = _seed_project(root, n_sessions=1)
+    mem = root / _MEM
+    (mem / "PROGRESS.md").write_text("# PROGRESS\n", encoding="utf-8")
+    db.upsert_progress(pid, current_request="BODYREQ " + "x" * 5000,
+                       status_done="BODYSTATUS the reader is merged")
+    ledger = "LEDGERSTATEMENT keep the gate green" + "".join(
+        f" · 进展 2026-11-{d:02d}: step {d} landed and the suite passed"
+        for d in range(1, 29))
+    db.upsert_directive(pid, "ledger-rule", demand=ledger, quote="keep it green")
+    for i in range(4):
+        db.upsert_directive(pid, f"short-{i}", kind="constraint",
+                            demand=f"SHORTRULE{i} never skip the gate")
+    for i in range(2300):
+        db.upsert_topic(pid, f"t{i:04d}",
+                        FALLBACK_SUMMARY_PREFIX + "3 memories; top: a · b")
+    for i in range(30):
+        db.upsert_topic(pid, f"real-{i}",
+                        f"REALTOPIC{i} the exporter settles on port 9100. " * 4)
+    # The real topics are the OLDEST, as on the measured project, so the
+    # store's `updated_at` order alone would put every no-model topic first:
+    # what ranks them first is `_rank_topics`, not the insertion order.
+    with contextlib.closing(sqlite3.connect(str(mem / "memory.db"))) as _c:
+        _c.execute("UPDATE topics SET updated_at = '2000-01-01 00:00:00' "
+                   "WHERE project_id = ? AND name LIKE 'real-%'", (pid,))
+        _c.commit()
+    for i in range(8):
+        db.insert_memory(pid, None, "decision", f"BODYCRIT{i} "
+                         + "rotate the keys " * (225 if i == 0 else 4), 5, [], "")
+
+    rc, out, err = _run_hook(pkg, "session_start", root, "body-1", None)
+    assert rc == 0 and err == "", f"session_start rc={rc} stderr={err[:200]!r}"
+    ctx, _msg = _hook_output(out)
+    man = json.loads((mem / ".last_inject.json").read_text(encoding="utf-8"))
+    assert man["total_chars"] <= ss._INJECTION_CEILING \
+        and len(ctx) <= CONTEXT_CAP_CHARS, \
+        f"injection {man['total_chars']} chars, hook context {len(ctx)}"
+    lines = ctx.splitlines()
+    bare = [ln for ln in lines if _BARE_TOPIC_RE.match(ln)]
+    assert not bare, f"{len(bare)} topic heading(s) without a body: {bare[:3]}"
+    note = re.compile(re.escape(TOPICS_OMITTED_NOTE).replace(
+        r"\{shown\}", r"\d+").replace(r"\{total\}", "2330"))
+    assert any(note.search(ln) for ln in lines), \
+        "the topics left out are not stated (TOPICS_OMITTED_NOTE)"
+    topic_lines = [ln for ln in lines if ln.startswith("**[")]
+    first_fallback = next((i for i, ln in enumerate(topic_lines)
+                           if ln.startswith("**[t")), len(topic_lines))
+    assert topic_lines and all(ln.startswith("**[real-")
+                               for ln in topic_lines[:first_fallback]) \
+        and not any(ln.startswith("**[real-")
+                    for ln in topic_lines[first_fallback:]), \
+        f"a no-model topic was ranked above a real one: {topic_lines[:4]}"
+    # the ledger keeps its statement, says what it left out, and keeps the
+    # NEWEST entry; the short rows beside it all ship
+    led = [ln for ln in lines if "ledger-rule" in ln]
+    elided = LEDGER_ELIDED.split("{")[0]
+    assert led and "LEDGERSTATEMENT" in led[0] and elided in led[0] \
+        and "2026-11-28" in led[0] and len(led[0]) < len(ledger), \
+        f"the ledger line: {led[0][:120] if led else None!r}"
+    for i in range(4):
+        assert f"SHORTRULE{i}" in ctx, f"directive short-{i} was crowded out"
+    # one critical row 3 600 characters long does not take the layer: it is
+    # cut to what the seven short rows leave (water-filling), and they ship
+    crit = [ln for ln in lines if "BODYCRIT0" in ln]
+    assert crit and len(crit[0]) < 3600 and crit[0].endswith("…"), \
+        f"the long critical row: {len(crit[0]) if crit else None} characters"
+    for i in range(1, 8):
+        assert f"BODYCRIT{i} " in ctx, f"critical row {i} was crowded out"
+    # every digest heading has a body, and the long §1 left §2 its text
+    for head in ("## 1. Current Request", "## 2. Status", "## 3. Open Todos",
+                 "## 4. Plan"):
+        at = next((i for i, ln in enumerate(lines) if ln.startswith(head)), None)
+        assert at is not None, f"digest heading {head!r} is missing"
+        body = next((ln for ln in lines[at + 1:] if ln.strip()), "")
+        assert body and not body.startswith("#"), \
+            f"digest heading {head!r} has no body (next: {body[:60]!r})"
+    assert "BODYSTATUS" in ctx, "a long §1 pushed §2 out of the digest"
+    n = 8
+
+    # A topics layer with room for no topic prints the note alone — never
+    # the heading over nothing. Its control: the same store with room does
+    # print the heading.
+    text, _names = ss._build_topics_layer(db, pid, 150)
+    assert "### Knowledge Base" not in text and note.search(text), \
+        f"a topics layer with no room: {text[:200]!r}"
+    text, _names = ss._build_topics_layer(db, pid, 4000)
+    assert "### Knowledge Base" in text and "**[real-0]**" in text, \
+        f"control: a topics layer with room: {text[:200]!r}"
+    n += 2
+
+    # The last-resort cut drops only a REAL heading left bodiless: a body
+    # line that opens with `#` (an issue number) at the cut is content.
+    from core.progress import truncate_block
+    _kept = "## 1. Request\nfix the gate\n#123 something\n" + "y" * 80
+    got = truncate_block(_kept, len(_kept) - 40, "TAIL")
+    assert got.endswith("#123 something\nTAIL"), \
+        f"a body line opening with '#' was dropped as a heading: {got!r}"
+    _bare = "## 1. Request\nfix the gate\n## 2. Status\n" + "y" * 80
+    got = truncate_block(_bare, len(_bare) - 40, "TAIL")
+    assert got.endswith("fix the gate\nTAIL"), \
+        f"control: a bodiless heading at the cut survived: {got!r}"
+    n += 2
+    shutil.rmtree(root, ignore_errors=True)
+    return n
+
+
 def test_announce_surfaces():
     print("\n--- §10 v2.17.0 announce + injection ceiling ------------------")
     pkg = Path(tempfile.mkdtemp(prefix="ccm-r17-pkg-")) / "cc_memory"
@@ -5712,6 +5896,13 @@ def test_announce_surfaces():
           f"({n_cut} entries cut, fallback topics first); the reminder, the "
           f"ledger and the digest verbatim; the cut is stated to the model "
           f"and to the user, and the manifest records it")
+    n_body = _injection_items_keep_a_body(pkg)
+    print(f"[OK] items keep a body: {n_body} checks — 2 330 topics give no "
+          f"heading without a body and say how many were shown, real topics "
+          f"rank first, a ledger directive keeps its statement and newest "
+          f"entry, one long critical row or request takes no layer, every "
+          f"digest heading has a body, and an empty topics layer is the note "
+          f"alone")
     shutil.rmtree(pkg.parent, ignore_errors=True)
 
 

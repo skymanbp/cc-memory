@@ -1,4 +1,4 @@
-<!-- i18n-source: CONTRACTS.md | sha256: a67ddd2336d5e5f2 | version: 2.18.0 | translated: 2026-10-14 | translation: d64022fc06618ab4 -->
+<!-- i18n-source: CONTRACTS.md | sha256: 3af743d0633b6746 | version: 2.18.0 | translated: 2026-12-09 | translation: bea7f27c6ed35766 -->
 > [English](CONTRACTS.md) · **简体中文**
 
 # cc-memory — 契约（Contracts）
@@ -218,7 +218,7 @@ v2.0 有四条互相独立的保存路径（`pre_compact`、`stop` 观察者、`
 |-----------|---------------|
 | `PreCompact` 钩子 | `upsert_batch(db, pid, sid, extracted_list)`（`hooks/pre_compact.py:715`）; 不传 `memory_dir`：压缩只在末尾、写完关键词与会话摘要之后渲染一次 MEMORY.md（`regenerate_memory_index`，`hooks/pre_compact.py:848`） |
 | `Stop` 观察者 | `upsert_batch(db, pid, session_row, observer_list, memory_dir)`（`hooks/stop.py:556`）; 所属会话的 `sessions` 行，PreCompact 尚未认领时由观察者先认领（v2.16.0） |
-| `SessionStart` 追溯保存 | `upsert_batch(db, pid, sid, memories, memory_dir=memory_dir)`（`hooks/session_start.py:1675`）; 处理此前未保存的会话 |
+| `SessionStart` 追溯保存 | `upsert_batch(db, pid, sid, memories, memory_dir=memory_dir)`（`hooks/session_start.py:1797`）; 处理此前未保存的会话 |
 | `/save-memories` 技能 | `upsert_batch(db, pid, None, memories, memory_dir=mem_dir)`（`skills/save-memories/SKILL.md:180`）; `mem_dir` 是 `core.layout.memory_dir(project)`，绝不是手写的路径拼接 |
 | `mem.py add` CLI | `upsert_smart(...)`（`cli/mem.py:1254`）; 然后 `regenerate_memory_index(...)`（`cli/mem.py:1293`） |
 | `mcp/server.py handle_memory_add` | `upsert_smart(...)`（`mcp/server.py:627`）; 然后 `regenerate_memory_index(...)`（`mcp/server.py:642`） |
@@ -365,7 +365,7 @@ SUPERSEDE——那是整理的工作，而且需要模型；还会丢掉行本�
   （并不存在 `db.find_similar`；匹配器就住在写入器里，按设计是私有的。）
 - 不要手工“打补丁”改 MEMORY.md，也不要指望别的路径去刷新它。任何非平凡的状态变更
   之后都要调用 `regenerate_memory_index`。生成出的文件自带一条 DO-NOT-EDIT 横幅
-  （`MEMORY_MD_NOTICE`，`core/prompts.py:107-113`）。
+  （`MEMORY_MD_NOTICE`，`core/prompts.py:124-130`）。
 
 ### 验证
 
@@ -408,7 +408,7 @@ v2.0 把 `memory/SESSION_HANDOFF.md` 写成一份*追加式*文档——每次 P
 v2.1 用 **PROGRESS.md**（始终从一条 SQL 行整篇重写）+ **SessionStart 处强制注入的
 `<system-reminder>`** 修掉了这一点。旧的 `SESSION_HANDOFF.md` 会在 v2.1+ 下的首次
 PreCompact 时被重命名为 `SESSION_HANDOFF.md.v2.bak`（一次性迁移
-`migrate_legacy_handoff`，`core/progress.py:808-826`，从 `hooks/pre_compact.py:578`
+`migrate_legacy_handoff`，`core/progress.py:956-974`，从 `hooks/pre_compact.py:578`
 调用）。
 
 ### PROGRESS.md 就是唯一真相来源（SOT）
@@ -416,24 +416,24 @@ PreCompact 时被重命名为 `SESSION_HANDOFF.md.v2.bak`（一次性迁移
 `.ccm/PROGRESS.md` 由 `cc_memory/core/progress.py:write_progress_md` 从 `progress`
 SQL 行生成。Schema 见 `cc_memory/core/db.py:_MIGRATIONS:v3_progress`（`db.py:198-212`），
 外加 `_MIGRATIONS` 里 `db.py:241-244` 处的两个 v5 会话标注列; §0 还会经 `db.get_recent_sessions`
-读取 `sessions` / `session_summaries` 表（`core/progress.py:585`；`core/db.py:3144-3198`），
+读取 `sessions` / `session_summaries` 表（`core/progress.py:698`；`core/db.py:3144-3198`），
 §4 / §5 则在渲染时读取实时存储（`plan_active`、`memories`）：
 
 | 列 | 类型 | 主来源 · 兜底 |
 |--------|------|---------------------------|
 | `project_id` | INTEGER PK | `upsert_project` |
-| `current_request` | TEXT | UserPromptSubmit 首条非脚手架提示、每会话一次（`strip_scaffolding`，`user_prompt.py:94-118`）→ PreCompact 的 `_first_user_request(window.head)`（`pre_compact.py:315-372`，在 `:724` 调用）；它会越过开头的 `queue-operation` / `attachment` 元数据行，并跳过内容为空的 user 行（v2.4.2），它自己的 `max_scan` 是 200，但 `window.head` 至多只有 `_DEFAULT_HEAD_RECORDS`（40，`core/extractor.py:134`）条记录，所以实际上限是 40 → `session_summaries.request`（`collect_progress_state`，`progress.py:280`） |
-| `status_done` | TEXT | `session_summaries.completed`（`collect_progress_state`，`progress.py:274`）；PreCompact 用抽取结果里 `result` / `decision` 类的记忆填充（PreCompact 的 `main` 里那次 `insert_session_summary` 调用，`pre_compact.py:749-758`），仅当抽取没给出任何结论时才退回到观察到的 Edit/Write 路径列表。v2.8.0 以前**永远**走那条路径列表，于是 §2 的 “Done” 渲染出来是一份文件清单，而不是“做完了什么”。若为空，SessionStart 会补上（`_refresh_progress_row`，`session_start.py:1237-1404`） |
+| `current_request` | TEXT | UserPromptSubmit 首条非脚手架提示、每会话一次（`strip_scaffolding`，`user_prompt.py:94-118`）→ PreCompact 的 `_first_user_request(window.head)`（`pre_compact.py:315-372`，在 `:724` 调用）；它会越过开头的 `queue-operation` / `attachment` 元数据行，并跳过内容为空的 user 行（v2.4.2），它自己的 `max_scan` 是 200，但 `window.head` 至多只有 `_DEFAULT_HEAD_RECORDS`（40，`core/extractor.py:134`）条记录，所以实际上限是 40 → `session_summaries.request`（`collect_progress_state`，`progress.py:360-416`） |
+| `status_done` | TEXT | `session_summaries.completed`（`collect_progress_state`，`progress.py:360-416`）；PreCompact 用抽取结果里 `result` / `decision` 类的记忆填充（PreCompact 的 `main` 里那次 `insert_session_summary` 调用，`pre_compact.py:749-758`），仅当抽取没给出任何结论时才退回到观察到的 Edit/Write 路径列表。v2.8.0 以前**永远**走那条路径列表，于是 §2 的 “Done” 渲染出来是一份文件清单，而不是“做完了什么”。若为空，SessionStart 会补上（`_refresh_progress_row`，`session_start.py:1237-1404`） |
 | `status_in_flight` | TEXT | `session_summaries.learned`，由抽取结果里 `arch` / `config` / `bug` 类的记忆填充（PreCompact 的 `main` 里那次 `insert_session_summary` 调用，`pre_compact.py:751-756`）。v2.8.0 以前 PreCompact 把它硬编码成 `""`，所以 §2 的 “In-flight” 无条件渲染成 `*(none active)*` —— 那是结构性的，不是因为真的没有在办事项 |
-| `status_blocked` | TEXT | 显式的 `patch_progress(status_blocked=...)` —— 今天树内没有任何调用方这样做；它是留给外部工具的 API; 全仓库 grep 只能找到 schema 默认值（`_MIGRATIONS`，`core/db.py:204`; `upsert_progress` 的默认值，`:2887`）; 空播种（`collect_progress_state`，`core/progress.py:283`）; 以及读取处（`_render_status_lines`，`core/progress.py:454-467`） |
-| `open_todos` | JSON | PreCompact 的 `extract_latest_todo_state(window)`（`core/extractor.py:532`），经 `ext["latest_todos"]`（`build_extraction`，`core/extractor.py:813`; 在 `pre_compact.py:787` 读进 `collect_progress_state`）→ SessionStart 第 3 级：挖掘 transcript（`_refresh_progress_row`，`session_start.py:1237-1404`）—— 自 v2.16.0（D6）起这是它唯一的兜底：把 `session_summary.next_steps` 按 `;` 切分的最后手段已被移除。只保留非 `completed` 的 todo（`collect_progress_state`，`progress.py:253-262`） |
-| `plan` | TEXT | §4 的**旧版**兜底：§4 先渲染实时的 `plan_active` 行（`_render_plan_section`，`progress.py:373-440`）。这一列存的是 `session_summaries.next_steps` —— 若有最新 TodoWrite 的 pending 项则取自它，否则取自 LLM 抽取出的 `task` 类记忆（那次 `insert_session_summary` 调用，`pre_compact.py:767`）; 由 `collect_progress_state` 传播（`progress.py:277,285`）; 由 `_refresh_progress_row` 按“空则填”补齐（`session_start.py:1237-1404`） |
+| `status_blocked` | TEXT | 显式的 `patch_progress(status_blocked=...)` —— 今天树内没有任何调用方这样做；它是留给外部工具的 API; 全仓库 grep 只能找到 schema 默认值（`_MIGRATIONS`，`core/db.py:204`; `upsert_progress` 的默认值，`:2887`）; 空播种（`collect_progress_state`，`core/progress.py:360-416`）; 以及读取处（`_render_status_lines`，`core/progress.py:575-588`） |
+| `open_todos` | JSON | PreCompact 的 `extract_latest_todo_state(window)`（`core/extractor.py:532`），经 `ext["latest_todos"]`（`build_extraction`，`core/extractor.py:813`; 在 `pre_compact.py:787` 读进 `collect_progress_state`）→ SessionStart 第 3 级：挖掘 transcript（`_refresh_progress_row`，`session_start.py:1237-1404`）—— 自 v2.16.0（D6）起这是它唯一的兜底：把 `session_summary.next_steps` 按 `;` 切分的最后手段已被移除。只保留非 `completed` 的 todo（`collect_progress_state`，`progress.py:360-416`） |
+| `plan` | TEXT | §4 的**旧版**兜底：§4 先渲染实时的 `plan_active` 行（`_render_plan_section`，`progress.py:499-566`）。这一列存的是 `session_summaries.next_steps` —— 若有最新 TodoWrite 的 pending 项则取自它，否则取自 LLM 抽取出的 `task` 类记忆（那次 `insert_session_summary` 调用，`pre_compact.py:767`）; 由 `collect_progress_state` 传播（`progress.py:360-416,285`）; 由 `_refresh_progress_row` 按“空则填”补齐（`session_start.py:1237-1404`） |
 | `critical_context` | JSON | 已退役（v2.16.0）：写入 `[]`，无读者——§5 在渲染时读 `db.get_critical_memories`（`progress.py:_render_critical_lines`），于是被归档或被取代的行在下一次渲染就从文件里消失，而不是在快照里活下来；仪表盘的 Progress/Plan 页也不再显示它 |
-| `files_touched` | JSON | `observations` 表（`files_from_observations`，`pre_compact.py:735`; `collect_progress_state`，`progress.py:264-271`）; Stop 每回合打补丁（`_patch_progress_from_recent_obs`，`stop.py:688-704`）; SessionStart 第 2C 级（`_refresh_progress_row`，`session_start.py:1237-1404`）→ 第 3 级：对 transcript 跑 `extract_file_changes`（`_refresh_progress_row`，`session_start.py:1237-1404`） |
+| `files_touched` | JSON | `observations` 表（`files_from_observations`，`pre_compact.py:735`; `collect_progress_state`，`progress.py:360-416`）; Stop 每回合打补丁（`_patch_progress_from_recent_obs`，`stop.py:688-704`）; SessionStart 第 2C 级（`_refresh_progress_row`，`session_start.py:1237-1404`）→ 第 3 级：对 transcript 跑 `extract_file_changes`（`_refresh_progress_row`，`session_start.py:1237-1404`） |
 | `transcript_ptr` | TEXT | PreCompact 解析为绝对路径的 `transcript_path`（`collect_progress_state(transcript_ptr=…)`，`pre_compact.py:787`）→ 第 3 级 `find_latest_transcript(cwd, exclude_session_id=...)`（`_refresh_progress_row`，`session_start.py:1237-1404`） |
 | `updated_at` | TEXT | ISO 时间戳，由 `upsert_progress`（`db.py:2872-2948`）与 `patch_progress`（`:2968-3007`）打戳 |
-| `trigger_type` | TEXT | "auto" \| "manual"（PreCompact 把宿主自己的触发字符串原样透传 —— `collect_progress_state(trigger_type=trigger)`，`pre_compact.py:787`; `"precompact"` 只是 `collect_progress_state` 在 `progress.py:234-241` 的默认关键字参数，且总会被覆盖）; "stop"（`patch_progress`，`stop.py:699`）; "user_prompt" \| "resume_request"（`patch_progress`，`user_prompt.py:449`）; "session_start_refresh"（`_refresh_progress_row`，`session_start.py:1237-1404`） |
-| `current_session_id` | TEXT | 只由 `db.tag_progress_session` 写入（`db.py:3118-3142`）—— `tag_progress_session` 的调用方：PreCompact（`pre_compact.py:804`）、Stop（`stop.py:817`）、SessionStart（`session_start.py:1237-1404`）、UserPromptSubmit（`user_prompt.py:472`） |
+| `trigger_type` | TEXT | "auto" \| "manual"（PreCompact 把宿主自己的触发字符串原样透传 —— `collect_progress_state(trigger_type=trigger)`，`pre_compact.py:787`; `"precompact"` 只是 `collect_progress_state` 在 `progress.py:360-416` 的默认关键字参数，且总会被覆盖）; "stop"（`patch_progress`，`stop.py:699`）; "user_prompt" \| "resume_request"（`patch_progress`，`user_prompt.py:464`）; "session_start_refresh"（`_refresh_progress_row`，`session_start.py:1237-1404`） |
+| `current_session_id` | TEXT | 只由 `db.tag_progress_session` 写入（`db.py:3118-3142`）—— `tag_progress_session` 的调用方：PreCompact（`pre_compact.py:804`）、Stop（`stop.py:817`）、SessionStart（`session_start.py:1237-1404`）、UserPromptSubmit（`user_prompt.py:487`） |
 | `session_started_at` | TEXT | `db.tag_progress_session` —— 只在存储的 sid 发生变化时重置；`upsert_progress` 在整篇重写时会把这两个字段一并保留（`db.py:2872-2948`） |
 
 渲染出的 Markdown（[`cc_memory/core/progress.py`](../cc_memory/core/progress.py)
@@ -441,17 +441,17 @@ SQL 行生成。Schema 见 `cc_memory/core/db.py:_MIGRATIONS:v3_progress`（`db.
 （PreCompact / Stop / UserPromptSubmit / SessionStart 刷新）中的任何一条——加上两个
 手动重新生成入口 `/cc-mem progress`（`cli/mem.py:1484-1507`）和 MCP 的
 `progress_regenerate` 工具（`mcp/server.py:719-728`）——都会覆盖它。全部六处
-`write_progress_md` 调用点：`pre_compact.py:806`、`stop.py:713`、`user_prompt.py:464`、
-`session_start.py:1413`、`cli/mem.py:1528`、`mcp/server.py:727`。
+`write_progress_md` 调用点：`pre_compact.py:806`、`stop.py:713`、`user_prompt.py:479`、
+`session_start.py:1535`、`cli/mem.py:1528`、`mcp/server.py:727`。
 
 ### 渲染布局（§0-§7）
 
-`write_progress_md`（`core/progress.py:611-750`）按顺序发出：
+`write_progress_md`（`core/progress.py:759-898`）按顺序发出：
 
 | 区块 | 来源 | 空状态文本 |
 |-------|--------|------------------|
-| `# PROGRESS — <project name>` + `*Generated: <updated_at>* · via <trigger> · <project path>` | `write_progress_md` 开头，`progress.py:646-651` | — |
-| 引用块："SINGLE SOURCE OF TRUTH for session handoff … **Never append. Never patch by hand.**" | `PROGRESS_MD_NOTICE`（`core/prompts.py:94-97`） | — |
+| `# PROGRESS — <project name>` + `*Generated: <updated_at>* · via <trigger> · <project path>` | `write_progress_md` 开头，`progress.py:759-898` | — |
+| 引用块："SINGLE SOURCE OF TRUTH for session handoff … **Never append. Never patch by hand.**" | `PROGRESS_MD_NOTICE`（`core/prompts.py:111-114`） | — |
 | `## 0. Session` | `_render_session_section`，`:540-608`（标题在 `:558` 发出） | `⚪ **Current session**: *(no session tagged …)*`（`:576`）与 `*(no prior compacted sessions yet)*`（`:585`） |
 | `## 1. Current Request` | `_render_request_lines`，`:443-446` | `*(no request recorded yet)*` |
 | `## 2. Status` —— **Done** / **In-flight** / **Blocked** | `_render_status_lines` | `*(none yet)*` / `*(none active)*` / **Blocked** 行只在某次 patch 写入了 `status_blocked` 时才渲染（v2.16.0——没有写入方会填它） |
@@ -460,7 +460,7 @@ SQL 行生成。Schema 见 `cc_memory/core/db.py:_MIGRATIONS:v3_progress`（`db.
 | `## 5. Critical Context (must-know memories)` —— 至多 10 条 `- #id \`category\` [topic] content` | `_render_critical_lines`，`:486-511` | `*(no critical memories)*` |
 | `## 6. Files Touched This Session` —— 按动作分组，每个动作至多 30 条路径 | `:687-704` | `*(no files touched)*` |
 | `## 7. Pre-compact Transcript Pointer` | `:707-725` | `*(transcript pointer not yet recorded)*` |
-| 页脚：`---` + "This file is the handoff contract for the next session. Read it FIRST." + 一行规格指针 | `PROGRESS_MD_FOOTER`（`core/prompts.py:98-103`） | — |
+| 页脚：`---` + "This file is the handoff contract for the next session. Read it FIRST." + 一行规格指针 | `PROGRESS_MD_FOOTER`（`core/prompts.py:115-120`） | — |
 
 §0 是 v5 的会话标注，它被**放在最前面**是有意的：读者必须能立刻判断这一行是它自己
 会话写的，还是另一个会话留下的过期写入。当前会话那一行是
@@ -478,7 +478,7 @@ sid），每一行形如
    - 触发：Claude Code 的自动压缩，或手动 `/compact`。
    - `collect_progress_state(...)` 从
      `extracted_memories + observations + session_summaries` 构建完整状态
-     （`progress.py:234-290`; `collect_progress_state` 在 `pre_compact.py:787` 调用）。
+     （`progress.py:360-416`; `collect_progress_state` 在 `pre_compact.py:787` 调用）。
    - 只有高于 `MemoryDB.observer_cursor` 的观察才会送进 LLM 提取（v2.16.0，A4）：
      游标及以下的行 Stop 观察者已经送过，无论提取是否运行，PreCompact 都会删掉它们。
    - `db.tag_progress_session(...)` **先**运行，这样标签才能存活
@@ -500,17 +500,25 @@ sid），每一行形如
      形态；仅仅以路径开头的请求保留它的斜杠。到 v2.13.2 为止，本钩子只是剥掉开头
      的 `/` 然后在第 1 回合播种剩下的东西，于是 `/ccm-load` 成了 §1（"ccm-load"），
      直到第一次压缩为止（v2.14.0）。
+   - **宿主**写的回合同样是脚手架（Unreleased）：以
+     `core.privacy.HARNESS_TURN_PREFIXES` 开头的回合（后台任务的
+     `[SYSTEM NOTIFICATION - NOT USER INPUT]`，只在开头匹配）整条为 ""；别的代码
+     塞进用户回合的块（`<system-reminder>`、`<browser_instruction>`、
+     `<task-notification>`，在 `_HARNESS_FAMILIES` 里）像斜杠命令的包裹一样被剥掉，
+     用户在旁边亲手打的字保留。修复前实测：某个项目的 §1 是一段
+     `<browser_instruction># Claude in Chrome …` 块。查询时召回用的是同一个结果，
+     所以宿主回合也不会触发召回。
    - 播种每会话只发生**一次**，由 `cc_mem_seeded_` 临时标记记录（登记在
      `ui/installer.py` 的清扫表里）——而不是靠提示标记为空来判断：脚手架回合或
      整条私密的回合同样会把它留空，那样会把之后的某条提示重新播种成本会话的请求。
-   - 先 `db.tag_progress_session(...)`（`user_prompt.py:472`），再
+   - 先 `db.tag_progress_session(...)`（`user_prompt.py:487`），再
      `db.patch_progress(current_request=<prompt>, trigger_type="user_prompt" | "resume_request")`
      （`:459`）。
    - `write_progress_md(...)` 重写（`:460`）。
    - 立刻捕获这次会话的目标，而不是拖到 8 个回合之后。
    - 如果提示恰好是**恢复信号**之一（`""`、`"继续"`、`"接着"`、`"接着做"`、
      `"接着干"`、`"继续干"`、`"resume"`、`"continue"`、`"go on"`、`"keep going"`
-     —— `core.prompts.RESUME_TRIGGERS`，唯一的拼写，在 `user_prompt.py:481`
+     —— `core.prompts.RESUME_TRIGGERS`，唯一的拼写，在 `user_prompt.py:496`
      读取），trigger_type 会被置为 `"resume_request"`，这样
      下游工具（以及强制提醒里的 RESUME PROTOCOL）就能据此行动。
 
@@ -526,12 +534,12 @@ sid），每一行形如
      `status_done`、`status_in_flight`、`plan`、`open_todos` 四项全部被替换。
    - **空**不等于**从未写过**。`[]` 是假值，所以 PreCompact 因为「没有待办」而写下的
      `open_todos` 被读成了「这个字段还没填」。当 `progress.trigger_type` 表明该行是被
-     整篇重写敲定的（`progress_was_fully_written`，`session_start.py:1190-1216`），
+     整篇重写敲定的（`progress_was_fully_written`，`session_start.py:1324-1350`），
      被挖掘出来的工作清单 —— `open_todos` 与 `files_touched` —— 就保持那次重写留下的
      样子。**局限**：该列记录的是**最后一个写入者**，而 Stop 钩子每回合都会把它盖成
      `"stop"`，所以这个事实只保护紧跟在一次重写之后的那次 compact/resume 启动。
    - 当 `source="compact"` / `"resume"` 时，第 3 级挖掘的是**当前** transcript
-     （`tier3_exclusion`，`session_start.py:1219-1234`）：会话 id 没有变，而那个文件
+     （`tier3_exclusion`，`session_start.py:1353-1368`）：会话 id 没有变，而那个文件
      **就是**历史。把它排除掉，等于把挖掘对象交给磁盘上最新的**另一个**会话，那个会话
      待办中的 TodoWrite 条目于是作为本会话自己的条目进入 PROGRESS.md §3。
    - 空则填：绝不覆盖上游写入的非空字段（契约陈述见 `session_start.py:1093-1095`）。
@@ -597,6 +605,21 @@ MEMORY.md 的 Read）。没有 PROGRESS.md 就没有这一块——在一个从�
 说明（`core.prompts.TRIM_NOTE`），也告诉用户，并记进清单的 `trimmed`，
 `/cc-mem inject-show` 会打印它。
 
+送到的内容还得**有话可说**（Unreleased）。每一节用 `core.progress` 里的工具截断
+条目：`clip_text` 在边界处截断并以 `…` 标出，`clip_ledger` 让台账形态的指令保留
+陈述和**最新**的条目。指令、关键记忆和时间线的条目按 `water_level` 分本层预算（低于
+公平上限的条目保持原长），并有一个下限，任何条目都不会被截到它以下；超出份额的条目
+被跳过，此时指令层以 `core.prompts.DIRECTIVES_OMITTED_NOTE`（「显示了 M 条中的 N 条」）
+收尾。修复前在
+一个有 2 285 个主题的项目上实测：每个主题只分到 `4 000 // 2 285` = 8 个字符，模型
+收到的是标题后面跟着 `(no-L...`；一条被当作追加台账用的指令整条打印；过长的 §1 把
+摘要的 §2-§4 挤到截断线之外。现在主题先排序（`session_start._rank_topics`：真摘要
+在前，再按关键记忆数、新近程度、行数），每个至多 `_TOPIC_BODY_CAP` 个字符，
+`core.prompts.TOPICS_OMITTED_NOTE` 说明显示了多少个——一个都没显示时只剩这一行，
+不带标题；保不住 `MIN_USEFUL_BODY` 个字符正文的主题整条略去。摘要的四节正文分它的
+预算（`render_progress_digest(budget=)`），最后兜底的截断（`truncate_block`）会去掉
+被它留成无正文的 markdown 标题，但绝不去掉只是以 `#` 开头的正文行。
+
 当钩子还有一行要给**用户**看（`core.announce`，v2.17.0）时，同一段文字改由
 `hookSpecificOutput.additionalContext` 携带，旁边是 `systemMessage`；模型收到它
 与收到普通 stdout 完全一样，而给用户的那一行永远不会发给模型。
@@ -615,7 +638,7 @@ MEMORY.md 的 Read）。没有 PROGRESS.md 就没有这一块——在一个从�
 
 那份双语的恢复 token 列表是刻意为之的，而且只有**一个**拼写
 `core.prompts.RESUME_TRIGGERS`，`user_prompt.py`、这条提醒和 `core/recall.py` 都读它
-（v2.16.0）——它带有一条 `# i18n Tier 3` 守卫注释（`session_start.py:665`；见
+（v2.16.0）——它带有一条 `# i18n Tier 3` 守卫注释（`session_start.py:780`；见
 [ARCHITECTURE.md](ARCHITECTURE.md#9-documentation-language-convention-i18n)）。
 
 Claude 会把 `<system-reminder>` 块当作权威，就像对待 cc-enforcer 的纪律规则一样。
@@ -711,7 +734,7 @@ cc-memory 的**实时计划锚点**：每个项目一份 `.ccm/PLAN.md`，它与
 两者共用同一个 SQLite 数据库（分别是 `plan_active` 和 `progress` 表），因此它们不
 可能与自己的真相来源漂移开。`write_plan_md`（`core/plan.py:817-867`）是从行里做的
 整篇重写，生成出的文件自带一条 DO-NOT-EDIT 横幅，写明那张 SQL 表和三个合法的编辑
-入口（`PLAN_MD_HEADER`，`core/prompts.py:113-121`）。
+入口（`PLAN_MD_HEADER`，`core/prompts.py:136-144`）。
 
 ### 生命周期
 
@@ -828,7 +851,7 @@ cc-memory 的**实时计划锚点**：每个项目一份 `.ccm/PLAN.md`，它与
 ```
 
 合法的 `status` 取值：`pending`、`in_progress`、`done`、`blocked`、`skipped`
-（`_VALID_STATUSES`, `core/plan.py:113`）; `normalize_structured`（`core/plan.py:156-240`）是防御性的：
+（`_VALID_STATUSES`, `core/plan.py:114`）; `normalize_structured`（`core/plan.py:156-240`）是防御性的：
 它容忍常见的 LLM 状态别名（`todo`→`pending`，`wip`/`doing`→`in_progress`，
 `complete`/`completed`→`done`），丢弃没有 title 的步骤条目，并按位置为缺失的 `id`
 重新编号。`is_valid_structured`（`:137-153`）要求非空的 `goal` 和 ≥1 个格式良好的
@@ -853,7 +876,7 @@ Python repr（`"['list goal']"`）存下来并通过上面的检查。替换之�
 
 1. 对每一条 todo，基于 `core.textsim.shingle_set` 的 shingle（非 CJK 用
    三元组，CJK 连续段用二元组）计算它与每一个步骤 title 的 Jaccard 相似度。
-2. 在相似度 ≥ `MATCH_THRESHOLD`（0.35，`core/plan.py:100`）时挑出最佳匹配的步骤。
+2. 在相似度 ≥ `MATCH_THRESHOLD`（0.35，`core/plan.py:101`）时挑出最佳匹配的步骤。
 3. 用 todo 的状态更新步骤状态，映射关系为
    （`_TODO_TO_STEP_STATUS`，`core/plan.py:280-287`）：
    - `completed` → `done`

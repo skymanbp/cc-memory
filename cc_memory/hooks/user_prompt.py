@@ -56,7 +56,7 @@ from core.markers import (PROMPT_MARKER_PREFIX, TURN_MARKER_PREFIX, marker_path,
 # (hooks/post_tool_use.py) and on every memory-write path (llm/memory_writer.py,
 # core/extractor.py) but NOT on the progress path this hook feeds — the same tag,
 # in the same session, behaving in opposite ways. See the call site in main().
-from core.privacy import clean_for_storage, strip_harness_blocks
+from core.privacy import clean_for_storage, is_harness_turn, strip_harness_blocks
 # The state directory, resolved rather than spelled (v2.13.0). `memory_dir`
 # migrates a pre-v2.13.0 `memory/` to `.ccm/` on the way; `find_db_path` is
 # the read-only twin, for the probes that must not write. `db_path` is
@@ -111,8 +111,23 @@ def strip_scaffolding(text: str) -> str:
     UserPromptSubmit (`/ccm-load`, `/cc-mem status`, `/compact`). Returning
     the text rather than a bool is what lets both callers share it: one stores
     the result, the other keeps scanning when it is empty.
+
+    A turn the HARNESS wrote is scaffolding too (Unreleased, N3/N4): one that
+    opens with `core.privacy.HARNESS_TURN_PREFIXES` (a background task's
+    `[SYSTEM NOTIFICATION - NOT USER INPUT]`) is "" whole, and the injected
+    blocks in `_HARNESS_FAMILIES` (`<system-reminder>`,
+    `<browser_instruction>`, `<task-notification>`) are stripped like the
+    slash-command wrappers. So neither ingress stores them as the request,
+    and the recall below — which runs on this function's result — stays
+    silent on a notification. No payload field this plugin knows of marks
+    such a turn (the hook reads `prompt`, `session_id` and `cwd`), so the
+    test is the opening text, anchored at the start.
     """
+    if is_harness_turn(text or ""):
+        return ""
     body = strip_harness_blocks(text or "")
+    if is_harness_turn(body):
+        return ""
     if _SLASH_COMMAND_RE.match(body.lstrip()):
         return ""
     return body

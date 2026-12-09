@@ -328,7 +328,14 @@ summaries, a keyword vocabulary, and a layered SessionStart injection (the
 directive ledger first, then topics + critical memories + recent timeline + a
 PROGRESS digest, §1–§4 of the row rather than the whole file since v2.16.0)
 under per-layer budgets, shaped by why the session started (a resumed or
-forked session gets the ledger alone). `.last_inject.json` records exactly what was injected, so the
+forked session gets the ledger alone). Inside a layer every item gets a fair
+share and keeps a body: topics are ranked by usefulness, a topic that cannot
+keep a useful body is left out whole and one line says how many were shown,
+and a directive used as a running ledger keeps its statement and newest
+entries. Text the harness puts into a user turn — a background task's
+notification, an injected `<system-reminder>` or `<browser_instruction>`
+block — is never taken as your request and triggers no recall.
+`.last_inject.json` records exactly what was injected, so the
 injection is observable, not assumed.
 
 **Capability 6 — consolidation with backpressure (v2.12.0).** Background

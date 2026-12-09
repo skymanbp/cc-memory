@@ -71,11 +71,14 @@ from core.logger import get_logger
 from hooks._entry import parse_payload, resolve_project, spawn_detached
 from core.privacy import (neutralize_document, neutralize_inline,
                           neutralize_markers)
-from core.progress import ACK_TEMPLATE, render_progress_digest, write_progress_md
+from core.progress import (ACK_TEMPLATE, MIN_USEFUL_BODY, clip_text,
+                           render_progress_digest, truncate_block,
+                           water_level, write_progress_md)
 from core.prompts import (FALLBACK_SUMMARY_PREFIX, HANDSHAKE_ACK_LEAD,
                           HANDSHAKE_LEAD, HANDSHAKE_READ_STEP, HANDSHAKE_TITLE,
                           HANDSHAKE_WHY, RESUME_NOTE, RESUME_PROTOCOL_HEAD,
                           RESUME_PROTOCOL_STEPS, RESUME_TRIGGER_LINES,
+                          DIRECTIVES_OMITTED_NOTE, TOPICS_OMITTED_NOTE,
                           TRIM_NOTE)
 from llm.memory_writer import upsert_batch
 
@@ -126,8 +129,8 @@ _INJECTION_CEILING = 9_500
 # What `_fit_to_ceiling` may drop, least informative first. A topic whose
 # summary is the no-model fallback states no fact (`FALLBACK_SUMMARY_PREFIX`;
 # it is not even counted as covering its rows), so it goes before any memory;
-# then the timeline, oldest row first; then real topic summaries, oldest
-# first; then the critical layer, least important first. The directive
+# then the timeline, oldest row first; then real topic summaries, least
+# useful first (`_rank_topics`); then the critical layer, least important first. The directive
 # ledger, the PROGRESS digest (request, status, todos, plan), the footer, the
 # frame and the forced reminder are never dropped.
 _TRIM_FALLBACK_TOPIC, _TRIM_TIMELINE, _TRIM_TOPIC, _TRIM_CRITICAL = range(4)
@@ -136,6 +139,17 @@ _TRIM_FALLBACK_TOPIC, _TRIM_TIMELINE, _TRIM_TOPIC, _TRIM_CRITICAL = range(4)
 # model-supplied through the `memory_add` MCP tool, so nothing else bounds
 # them; one 10,000-character name used to empty the whole topics layer.
 _MAX_TOPIC_NAME = 80
+
+# Per-item caps under each layer's share (Unreleased, N1/N2/N5; the routine is
+# `core.progress.water_level` + `clip_text`). A topic's body is at most
+# `_TOPIC_BODY_CAP` characters, and a topic is printed only with at least
+# `MIN_USEFUL_BODY` of it, so `_MIN_TOPIC_ENTRY` is the smallest room worth
+# scanning on for. A directive, a critical row and a full timeline row are cut
+# to a fair share of their layer, never below their floor.
+_TOPIC_BODY_CAP = 250
+_MIN_TOPIC_ENTRY = len("**[x]** ") + MIN_USEFUL_BODY + 1
+_DIRECTIVE_MIN_CAP = 200
+_ENTRY_MIN_CAP = 160
 
 # The plugin's own injection frame. Named because `build_context` has to emit
 # both OUTSIDE the assembled-content sweep — `core.privacy._BANNER_RE` matches
@@ -174,13 +188,20 @@ _BANNER_TAIL = "=== END CC-MEMORY ==="
 def _build_topics_layer(db, project_id, budget, drop=frozenset(),
                         trim_out=None):
     """`drop` / `trim_out`: see `_fit_to_ceiling`."""
-    topics = db.get_topics(project_id)
+    topics = _rank_topics(db, project_id, db.get_topics(project_id))
     if not topics:
         return "", set()
     lines = ["### Knowledge Base (by topic)", ""]
-    used = 0
+    # The closing line is budgeted before any topic: it is always printed
+    # when a topic is left out, and with 2 000 topics one always is.
+    note_room = len(TOPICS_OMITTED_NOTE.format(shown=len(topics),
+                                               total=len(topics))) + 1
+    used = sum(len(ln) + 1 for ln in lines) + note_room
     topic_names = set()
+    shown = 0
     for idx, t in enumerate(topics):
+        if budget - used < _MIN_TOPIC_ENTRY:
+            break   # no topic can fit with a body any more; see N1 above
         # The NAME is capped too. It was interpolated whole, so one 10,000-char
         # topic name blew the per-entry budget and the `break` below then
         # emptied the entire knowledge-base layer — measured, 21 topics in the
@@ -188,15 +209,17 @@ def _build_topics_layer(db, project_id, budget, drop=frozenset(),
         # from the model-invokable `memory_add`, so their length is not ours.
         name = neutralize_inline(str(t["name"]))[:_MAX_TOPIC_NAME]
         summary = neutralize_inline(str(t["content"]))
-        # max(8, ...): with many topics the per-topic share falls below 3 and
-        # `summary[:max_len-3]` became a NEGATIVE slice — `summary[:-3]`, which
-        # returns almost the whole string instead of truncating it, inverting
-        # the cap exactly when pressure is highest.
-        max_len = max(8, min(250, (budget - used) // max(len(topics), 1)))
-        if len(summary) > max_len:
-            cut = summary[:max_len].rfind(".")
-            summary = summary[:cut+1] if cut > 50 else summary[:max_len-3] + "..."
-        entry = f"**[{name}]** {summary}\n"
+        head = f"**[{name}]** "
+        # Each topic gets up to `_TOPIC_BODY_CAP` characters of body, never a
+        # share of the budget divided by the number of topics (Unreleased,
+        # N1): with 2 285 topics that share was 8 characters, and every line
+        # the model got was a heading and `(no-L...`. A body that would have
+        # to be cut below `MIN_USEFUL_BODY` leaves the topic out whole.
+        room = min(_TOPIC_BODY_CAP, budget - used - len(head) - 1)
+        body = clip_text(summary, room)
+        if body != summary and len(body) < MIN_USEFUL_BODY:
+            continue   # no useful body fits; see _LAYER_SKIP_NOTE
+        entry = f"{head}{body}\n"
         if used + len(entry) > budget:
             continue   # skip THIS entry; see _LAYER_SKIP_NOTE
         used += len(entry)
@@ -206,8 +229,9 @@ def _build_topics_layer(db, project_id, budget, drop=frozenset(),
             # cannot take the room the cut was made to free.
             continue
         lines.append(entry)
+        shown += 1
         if trim_out is not None:
-            # topics come newest first: -idx drops the oldest first
+            # topics come most useful first: -idx drops the least useful first
             trim_out.append((_TRIM_FALLBACK_TOPIC if fallback else _TRIM_TOPIC,
                              -idx, "topics", t["name"], len(entry) + 1))
         # RAW name, deliberately: _build_critical_layer matches this set against
@@ -221,9 +245,56 @@ def _build_topics_layer(db, project_id, budget, drop=frozenset(),
         # layer's rows on every no-credential project.
         if not fallback:
             topic_names.add(t["name"])
-    if drop and len(lines) == 2:
-        return "", topic_names   # every rendered topic was cut
-    return "\n".join(lines), topic_names
+    note = (TOPICS_OMITTED_NOTE.format(shown=shown, total=len(topics)) + "\n"
+            if shown < len(topics) else "")
+    if not shown:
+        # No heading over nothing: the one line says the topics exist and
+        # where they are (`/cc-mem topics`, `/cc-mem inject-show`).
+        return note, topic_names
+    return "\n".join(lines) + note, topic_names
+
+
+def _rank_topics(db, project_id, topics):
+    """Topics most useful first — the order the layer fills and the ceiling
+    cuts from the bottom of (Unreleased, N1).
+
+    `get_topics` orders by `updated_at` alone, and a consolidation run
+    stamps hundreds of topics in the same second, so the order inside that
+    tie was the database's — the alphabetical tail (`workflows`, `workspace`,
+    `ws-journal`…) is what reached the model on a 2 285-topic project. The
+    signals are the ones the rest of the plugin already ranks by: a topic
+    with a real summary before a no-model one (which states no fact,
+    `FALLBACK_SUMMARY_PREFIX`); then how many of its rows sit at
+    `CRITICAL_IMPORTANCE` (`get_critical_memories`, the critical layer's own
+    read, so the summary that stands in for them is the one shown); then
+    the topic's recency (`updated_at`); then how many active rows it holds
+    (`get_topic_memory_counts`, MEMORY.md's distribution); then how often
+    its summary was rewritten (`version`). The name is never a key: where
+    every signal ties, the store's own order stands."""
+    if not topics:
+        return []
+    try:
+        critical = {}
+        for m in db.get_critical_memories(project_id):
+            if m.get("topic"):
+                critical[m["topic"]] = critical.get(m["topic"], 0) + 1
+        counts = db.get_topic_memory_counts(project_id)
+    except Exception as e:
+        # why: a ranking read that fails costs the ranking, never the layer
+        # (hook contract: never raise); the topics keep `updated_at` order
+        _log.error(f"topic ranking skipped: {e}")
+        critical, counts = {}, {}
+    return sorted(topics, key=lambda t: (
+        str(t.get("content") or "").startswith(FALLBACK_SUMMARY_PREFIX),
+        -critical.get(t.get("name"), 0),
+        _neg_text(str(t.get("updated_at") or "")),
+        -int(counts.get(t.get("name"), 0) or 0),
+        -int(t.get("version") or 0)))
+
+
+def _neg_text(s):
+    """A sort key that orders strings DESCENDING inside an ascending sort."""
+    return tuple(-ord(c) for c in s)
 
 
 def _build_critical_layer(db, project_id, budget, topic_names, covered_out=None,
@@ -249,6 +320,11 @@ def _build_critical_layer(db, project_id, budget, topic_names, covered_out=None,
     shown = set()
     taken = 0   # emitted + cut to the ceiling: a cut row keeps its slot
     scanned = 0
+    # One row may not eat the layer (Unreleased, N5): the eight slots share
+    # the budget by `water_level`, so a short row prints whole and a long one
+    # is cut to its fair part, with `…`.
+    cap = water_level([len(str(m.get("content") or "")) + 16
+                       for m in unmerged[:8]], budget, floor=_ENTRY_MIN_CAP)
     for m in unmerged:
         if taken >= 8 or scanned >= 64:
             # scanned cap (register r6-B7): with only the emitted-count cap,
@@ -263,8 +339,9 @@ def _build_critical_layer(db, project_id, budget, topic_names, covered_out=None,
         # over-budget row that skipped itself had already consumed one of the
         # eight slots and the layer rendered 7 — a cap on the candidate side
         # is the same shape as every silent-slice defect this release closed.
-        entry = (f"- [{neutralize_inline(str(m['category']))}] "
-                 f"{neutralize_inline(str(m['content']))}")
+        head = f"- [{neutralize_inline(str(m['category']))}] "
+        entry = head + clip_text(neutralize_inline(str(m['content'])),
+                                 cap - len(head))
         if used + len(entry) > budget:
             continue   # skip THIS entry; see _LAYER_SKIP_NOTE
         used += len(entry)
@@ -299,12 +376,18 @@ def _build_timeline_layer(db, project_id, budget, shown_ids, mode_name="code",
     lines = ["### Recent", ""]
     used = 0
     injected = []
+    # The five full rows share what the short ones leave (Unreleased, N5):
+    # one long row no longer takes the layer from the four beside it.
+    short = sum(min(len(str(m.get("content") or "")), 63) + 16 for m in fresh[5:])
+    cap = water_level([len(str(m.get("content") or "")) + 16 for m in fresh[:5]],
+                      budget - short, floor=_ENTRY_MIN_CAP)
     for i, m in enumerate(fresh):
         cat = neutralize_inline(str(m["category"]))
         content = neutralize_inline(str(m["content"]))
         if i < 5:
             prefix = "! " if m["importance"] >= 4 else "- "
-            entry = f"{prefix}[{cat}] {content}"
+            head = f"{prefix}[{cat}] "
+            entry = head + clip_text(content, cap - len(head))
         else:
             short = content[:60] + "..." if len(content) > 60 else content
             entry = f"#{m['id']} {cat}: {short}"
@@ -357,8 +440,10 @@ def _build_progress_preview(memory_dir, budget):
     # point of showing a preview, so `neutralize_markers`, not the inline form.
     text = neutralize_markers(text)
     # Trim to budget
-    if len(text) > budget:
-        text = text[:budget].rsplit("\n", 1)[0] + "\n…[truncated, read .ccm/PROGRESS.md]"
+    # `truncate_block` (Unreleased, N5): a cut landing right after a `## `
+    # line no longer leaves that heading with nothing under it.
+    text = truncate_block(text, budget,
+                          f"…[truncated, read {MEMORY_DIRNAME}/PROGRESS.md]")
     text = _balance_fences(text)
     return "### Last Session PROGRESS (preview)\n\n" + text + "\n"
 
@@ -423,17 +508,22 @@ def _build_progress_digest(db, project_id, memory_dir, budget):
     if not prog:
         text = _build_progress_preview(memory_dir, budget)
         return text, ("file" if text else "")
-    text = render_progress_digest(db, project_id, prog, max_todos=10)
-    if len(text) > budget:
-        text = (text[:budget].rsplit("\n", 1)[0]
-                + f"\n…[truncated, read {MEMORY_DIRNAME}/PROGRESS.md]")
+    # `budget` reaches the digest itself (Unreleased, N5): each section's body
+    # is cut to a fair share there, so a long §1 no longer pushes §2-§4 out;
+    # the cut below is the last resort and drops a bodiless heading.
+    text = render_progress_digest(db, project_id, prog, max_todos=10,
+                                  budget=budget)
+    text = truncate_block(text, budget,
+                          f"…[truncated, read {MEMORY_DIRNAME}/PROGRESS.md]")
     text = _balance_fences(text)
     return (f"### Last Session PROGRESS (digest — read {MEMORY_DIRNAME}/PROGRESS.md "
             f"for §0/§5-§7)\n\n" + text + "\n"), "digest"
 
 
-def _build_directives_layer(db, project_id, budget):
-    """The user-intent ledger, one line per ACTIVE directive.
+def _build_directives_layer(db, project_id, budget, stats_out=None):
+    """The user-intent ledger, one line per ACTIVE directive. `stats_out`, when
+    a dict, receives `total` (active rows) and `clipped` (the slugs whose line
+    was cut with `…`) for the inject manifest.
 
     A directive outlives every plan, and a `constraint` — a standing
     prohibition — has no positive action anyone could record against it: its
@@ -448,7 +538,8 @@ def _build_directives_layer(db, project_id, budget):
     (`neutralize_inline`: the text is user-authored via the CLI, and escaped
     on the write path too, but rows written before both halves existed are
     already in users' databases). An over-budget row is SKIPPED, not a stop —
-    see _LAYER_SKIP_NOTE.
+    see _LAYER_SKIP_NOTE — and never silently: `DIRECTIVES_OMITTED_NOTE`
+    closes a layer that shows fewer rows than are active.
     """
     try:
         rows = db.list_directives(project_id, status="active")
@@ -468,15 +559,39 @@ def _build_directives_layer(db, project_id, budget):
     lines = ["### Standing directives (user intent — outlives every plan)", ""]
     used = sum(len(ln) + 1 for ln in lines)
     slugs = []
-    for slug, entry in render_directive_lines(rows, style="inject"):
+    # Each row gets a FAIR cap (Unreleased, N2): one directive whose demand is
+    # an append ledger printed whole and took the layer. Short rows keep
+    # their length, the long ones share the rest (`water_level`), and no row
+    # is cut below `_DIRECTIVE_MIN_CAP` — past that the rows behind are
+    # skipped rather than every row shrunk to its head.
+    whole_lines = render_directive_lines(rows, style="inject")
+    whole = [len(entry) + 1 for _s, entry in whole_lines]
+    if used + sum(whole) > budget:
+        # Something will be cut or left out: the closing line that says so is
+        # budgeted before any row, as the topics layer does.
+        used += len(DIRECTIVES_OMITTED_NOTE.format(shown=len(rows),
+                                                   total=len(rows))) + 1
+    cap = water_level(whole, budget - used, floor=_DIRECTIVE_MIN_CAP) - 1
+    clipped = []
+    for (slug, entry), (_s, full) in zip(
+            render_directive_lines(rows, style="inject", cap=cap), whole_lines):
         if used + len(entry) + 1 > budget:
-            continue
+            continue   # skip THIS row; the closing line counts it
         lines.append(entry)
         used += len(entry) + 1
         slugs.append(slug)
+        if entry != full:
+            clipped.append(slug)
+    if stats_out is not None:
+        stats_out.update(total=len(rows), clipped=clipped)
+    # A directive never leaves the injection unmarked: when fewer rows are
+    # shown than are active, the layer's last line says how many and where
+    # the rest are; with none shown it is the whole layer.
+    note = (DIRECTIVES_OMITTED_NOTE.format(shown=len(slugs), total=len(rows))
+            + "\n" if len(slugs) < len(rows) else "")
     if not slugs:
-        return "", []
-    return "\n".join(lines) + "\n", slugs
+        return note, []
+    return "\n".join(lines) + "\n" + note, slugs
 
 
 def _build_footer(db, project_id, memory_dir, budget=None):
@@ -702,7 +817,8 @@ class _LayerReads:
     `build_context` on a project that needs the cut (measured 72 -> 142 ms on
     the §10 fixture). Everything else passes through to the database."""
 
-    _ONCE = ("get_topics", "get_critical_memories", "get_recent_memories")
+    _ONCE = ("get_topics", "get_critical_memories", "get_recent_memories",
+             "get_topic_memory_counts")
 
     def __init__(self, db):
         self._db = db
@@ -801,7 +917,9 @@ def build_context(memory_dir, db, project_id, project_name, current_session_id="
 
     # The ledger goes first: intent before facts. See _build_directives_layer.
     budget = int(total_budget * _LAYER_BUDGETS["directives"])
-    directives_text, directive_slugs = _build_directives_layer(db, project_id, budget)
+    directive_stats = {}
+    directives_text, directive_slugs = _build_directives_layer(
+        db, project_id, budget, stats_out=directive_stats)
     if mode == "resume":
         # RESUME / FORK (v2.16.0, B4): the startup injection is still in this
         # conversation, and re-sending every layer put each memory in the
@@ -939,6 +1057,10 @@ def build_context(memory_dir, db, project_id, project_name, current_session_id="
         "topic_covered_ids": sorted(covered),
         "n_injected_memories": len(all_ids),
         "directive_slugs": directive_slugs,
+        # Unreleased: how many rows are active and which shown ones were cut
+        # with `…`, beside the slugs shown (the layer's closing line says so).
+        "directives_total": directive_stats.get("total", len(directive_slugs)),
+        "directives_clipped": directive_stats.get("clipped", []),
         "n_injected_directives": len(directive_slugs),
         "progress_preview_included": bool(progress_text),
         "progress_layer": progress_layer,   # "digest" | "file" | "" (v2.16.0)

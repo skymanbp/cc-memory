@@ -649,12 +649,55 @@ def section_7():
     check("a forged marker in a directive is neutralised on the way out",
           "<system-reminder>" not in ctx and "own the turn" in ctx,
           repr(ctx[max(0, ctx.find("forged")):ctx.find("forged") + 120]))
-    check("an over-budget row is skipped, not the layer (_LAYER_SKIP_NOTE)",
-          "too-long" not in ctx and "no-token-commit" in ctx)
+    # Unreleased (INV-128): a long row is CUT to its fair share of the layer
+    # and marked, where it used to be skipped whole — a directive used as an
+    # append ledger was either the whole layer or absent. The rows beside it
+    # still ship.
+    _long = [ln for ln in ctx.splitlines() if "too-long" in ln]
+    check("an over-long row is cut to its fair share and marked, not dropped",
+          bool(_long) and _long[0].endswith("…") and len(_long[0]) < 5000
+          and "no-token-commit" in ctx, str([len(ln) for ln in _long]))
     man = _json.loads((root / ".last_inject.json").read_text(encoding="utf-8"))
     check("the inject manifest records which slugs reached the model",
-          man.get("directive_slugs") == ["no-token-commit", "ship-weekly", "forged"]
-          and man.get("n_injected_directives") == 3, str(man.get("directive_slugs")))
+          man.get("directive_slugs") == ["no-token-commit", "ship-weekly",
+                                         "forged", "too-long"]
+          and man.get("n_injected_directives") == 4, str(man.get("directive_slugs")))
+    # …and a row that does not fit even cut is skipped, never the layer
+    # (_LAYER_SKIP_NOTE): a 450-character layer holds the three short rows
+    # (340 characters with the heading, measured) and not the long one, whose cut is
+    # never below _DIRECTIVE_MIN_CAP.
+    _small, _slugs = SS._build_directives_layer(db, pid, 450)
+    check("an over-budget row is skipped, not the layer (_LAYER_SKIP_NOTE)",
+          _slugs == ["no-token-commit", "ship-weekly", "forged"]
+          and "too-long" not in _small, str(_slugs))
+    # Unreleased (INV-128): a skipped row never vanishes unmarked — the
+    # layer's last line counts what was left out and names the command.
+    from core.prompts import DIRECTIVES_OMITTED_NOTE
+    check("the skipped row is counted in the layer's closing line",
+          DIRECTIVES_OMITTED_NOTE.format(shown=3, total=4) in _small, _small[-160:])
+    # Twelve directives of ~300 characters each: their whole lines are more
+    # than twice the layer's share, so some are cut and the rest skipped.
+    # Before the closing line the skipped rows left no trace at all.
+    db12, pid12 = _mk_db("inject12")
+    root12 = db12.db_path.parent
+    for i in range(12):
+        db12.upsert_directive(pid12, f"rule-{i:02d}",
+                              demand=f"rule {i}: " + "keep the build green " * 14,
+                              kind="standing")
+    ctx12 = SS.build_context(root12, db12, pid12, "inject-12")
+    man12 = _json.loads((root12 / ".last_inject.json").read_text(encoding="utf-8"))
+    shown12 = man12.get("directive_slugs") or []
+    check("12 long directives: fewer than 12 fit the share (fixture is load-bearing)",
+          0 < len(shown12) < 12, str(shown12))
+    check("12 long directives: the layer says how many of 12 were shown",
+          DIRECTIVES_OMITTED_NOTE.format(shown=len(shown12), total=12) in ctx12,
+          ctx12[ctx12.find("### Standing"):ctx12.find("### Standing") + 200])
+    check("12 long directives: the manifest records the total and the cut slugs",
+          man12.get("directives_total") == 12
+          and set(man12.get("directives_clipped") or []) <= set(shown12)
+          and len(man12.get("directives_clipped") or []) > 0,
+          f"total={man12.get('directives_total')} "
+          f"clipped={man12.get('directives_clipped')}")
 
     # (b) PLAN.md — what the plan-guardian reads.
     structured = {"version": 1, "goal": "ship the thing",

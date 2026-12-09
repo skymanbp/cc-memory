@@ -1,4 +1,4 @@
-<!-- i18n-source: ARCHITECTURE.md | sha256: a070005f4d5486c5 | version: 2.18.0 | translated: 2026-10-14 | translation: 6dcdaf2fec8c51b3 -->
+<!-- i18n-source: ARCHITECTURE.md | sha256: aec5c78f4054fc34 | version: 2.18.0 | translated: 2026-12-09 | translation: 6a75cf6e82a55242 -->
 > [English](ARCHITECTURE.md) · **简体中文**
 
 # cc-memory — 架构
@@ -592,8 +592,8 @@ SessionStart：
 ```
 
 上面的调用签名都是真实的：`write_progress_md(db, project_id, memory_dir)`
-（`core/progress.py:611-750`）。
-`write_progress_md` 的调用点：`pre_compact.py:806`、`stop.py:713`、`user_prompt.py:464`、`session_start.py:1413`、`mcp/server.py:727`、`cli/mem.py:1528`。
+（`core/progress.py:759-898`）。
+`write_progress_md` 的调用点：`pre_compact.py:806`、`stop.py:713`、`user_prompt.py:479`、`session_start.py:1535`、`mcp/server.py:727`、`cli/mem.py:1528`。
 PROGRESS.md 的结构规格见
 [docs/CONTRACTS.md](CONTRACTS.md#handoff-contract)。
 
@@ -606,7 +606,7 @@ PROGRESS.md 的结构规格见
 结束时才移除它（`pre_compact.py:876`）——包括在它自己的错误路径上
 （`pre_compact.py:931`），这样一次*报错*的运行绝不会被报告成一次*被杀*的运行。
 `SessionStart` 会报告残留的标记，但只在它至少已存在 10 分钟之后才报，因此一次仍在
-进行中的运行绝不会被误标（`_build_footer`，`session_start.py:472-493`）。
+进行中的运行绝不会被误标（`_build_footer`，`session_start.py:576-709`）。
 
 ### transcript 归属：永不做模糊匹配（v2.5）
 
@@ -630,10 +630,10 @@ slug 约定是：把 `[A-Za-z0-9]` 之外的**每一个**字符替换成 `-`。c
    —— 后者此前逐字复制了旧解析器，连模糊分支一起。
 2. 模糊兜底被**删除**。未命中返回 `None`。调用方必须把它当作「没有 transcript」，
    绝不能当成可以猜的许可。
-3. 归属改为正向校验。`_transcript_belongs_to`（`session_start.py:1045-1062`）读取
+3. 归属改为正向校验。`_transcript_belongs_to`（`session_start.py:1171-1188`）读取
    transcript 自身记录携带的 `cwd`，并且是**失败闭合**的 —— 没有 `cwd` 就不摄取 ——
    它在有界窗口加载之后为 `retroactive_save` 把关。第 3 级挖掘则使用故意更弱的
-   `_transcript_is_foreign`（`session_start.py:1065-1092`）：缺失 `cwd` 放行，`cwd`
+   `_transcript_is_foreign`（`session_start.py:1164-1191`）：缺失 `cwd` 放行，`cwd`
    **不同**才拒绝。两者的差异是刻意的 —— 追溯保存会把 LLM 抽取的记忆永久落库，
    理应要求证明；而第 3 级还必须对 `tests/smoke_test.py:501-514` 构造的那种没有
    `cwd` 的 transcript 形态继续可用。
@@ -704,9 +704,9 @@ BudgetGate 来说仍是已知量。候选顺序与传输格式（`get_api_candid
 `core/auth.py:83-116`）；它同时承载 `oauth_expired` 信号，支撑 SessionStart 的
 “[WARNING: OAuth expired — LLM extraction, semantic de-dup, obsolescence check
 and topic summaries disabled]” 页脚
-（`_build_footer`，`session_start.py:509-510`）。
+（`_build_footer`，`session_start.py:576-709`）。
 钩子调用方用它来*提供*传给 `call_llm` 的凭据。
-`get_api_key()` 的调用点：`pre_compact.py:213`（在 `:234` 传下去）、`stop.py:416`、`session_start.py:1139`、`core/consolidate.py:483, 796, 1018`。
+`get_api_key()` 的调用点：`pre_compact.py:213`（在 `:234` 传下去）、`stop.py:416`、`session_start.py:1261`、`core/consolidate.py:483, 796, 1018`。
 
 逐级回退是 v2.3.4 为一个具体故障加入的：一个失效的环境变量密钥（例如额度为零 →
 HTTP 400）过去会把排在它后面的健康订阅令牌黑洞掉，从而无声地把每一次 LLM 调用推给
@@ -813,7 +813,7 @@ v2.4.2 才成立：`_extract_via_llm` 的 `except` 元组此前不包含 `Runtim
 
 写入方，便于溯源：`MEMORY.md` ← `memory_writer.regenerate_memory_index`
 （`memory_writer.py:579-616`）；`PROGRESS.md` ← `core.progress.write_progress_md`
-（`progress.py:611-750`）；`PLAN.md` ← `core.plan.write_plan_md`（`plan.py:817-867`）；
+（`progress.py:759-898`）；`PLAN.md` ← `core.plan.write_plan_md`（`plan.py:817-867`）；
 `.plan_history/` ← `core.plan.archive_plan`（`plan.py:1068-1134`）；
 `.last_save.json` ← `pre_compact.main`（`pre_compact.py:866, 916`）；`.last_inject.json` ← `session_start._write_inject_manifest`
 （自 v2.16.0 起经 `core.atomic.write_atomic`；`.last_save.json` 仍是普通写）；
@@ -1047,7 +1047,7 @@ hook 导入它）。不带 `--yes` 时是演练：以只读方式打开项目数
 
 旧的 v2.0 `SESSION_HANDOFF.md` 文件会在 v2.1 下的首次 PreCompact 时被重命名为
 `SESSION_HANDOFF.md.v2.bak`（一次性迁移 `core.progress.migrate_legacy_handoff`，
-`progress.py:808-826`）。
+`progress.py:956-974`）。
 
 ---
 

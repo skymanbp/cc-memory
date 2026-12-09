@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Every injected heading has a body, and a harness turn is no request
+
+Measured on a real project with 2 285 topics: the SessionStart topics layer
+gave each topic a share of its budget divided by the number of topics,
+`max(8, 4 000 // 2 285)` = 8 characters, so 19 lines the model received were
+a heading followed by `(no-L...` and nothing else. On the same start one
+standing directive whose `demand` the project used as an append ledger
+(`statement · <date>: … · <date>: …`) printed whole, a long PROGRESS §1 could
+push §2-§4 of the digest past its cut, and §1 itself was a
+`<browser_instruction># Claude in Chrome …` block another plugin had put
+into the first user turn — not anything the person typed. A background
+task's `[SYSTEM NOTIFICATION - NOT USER INPUT]` turn reached the per-prompt
+recall as if it were a question.
+
+**Shared helpers fit text to a budget (`core.progress`).** `clip_text` cuts
+at a boundary and marks the cut `…`, `clip_ledger` keeps a ledger's statement
+and its NEWEST entries behind `core.prompts.LEDGER_ELIDED`, and `water_level`
+gives the items of a layer a fair cap (items under it keep their size) above
+a floor. The section builders, the directive renderer and the digest call
+them; stored rows are never changed and PLAN.md still prints every directive
+whole.
+
+**Topics are ranked and each keeps a body.** `session_start._rank_topics`
+orders real summaries before no-model ones, then by how many of the topic's
+rows are critical, recency, row count and version (a consolidation stamps
+hundreds of topics in one second, and inside that tie the order used to be
+the database's). Each topic's body is at most `_TOPIC_BODY_CAP` (250)
+characters; `core.prompts.TOPICS_OMITTED_NOTE` says how many were shown, and
+with none shown that line stands alone, without the heading.
+
+**Directives, critical rows, recent rows and the digest share their
+budgets.** A directive is cut to a fair share of the ledger layer (never
+below `_DIRECTIVE_MIN_CAP`), the eight critical slots and the five full
+timeline rows share theirs, and `render_progress_digest(budget=)` gives the
+four section bodies a fair share each; `truncate_block`, the last resort,
+drops a markdown heading (`#{1,6}` and a space) its cut would leave bodiless,
+never a body line that merely opens with `#` (`#123 …`). A directive that
+does not fit its share is skipped, never silently: the layer then ends with
+`core.prompts.DIRECTIVES_OMITTED_NOTE` ("N of M directives shown;
+`/cc-mem directive-list` lists them all"), and the inject manifest records
+`directives_total` and `directives_clipped` beside `directive_slugs`.
+
+**Harness text is not the person's request.** `core.privacy._HARNESS_FAMILIES`
+now strips `<system-reminder>`, `<browser_instruction>` and
+`<task-notification>` blocks, and `is_harness_turn` marks a turn that OPENS
+with `HARNESS_TURN_PREFIXES` (anchored at the start: the same words inside a
+typed question leave it a question; a leading BOM or zero-width character
+does not hide the opening). `user_prompt.strip_scaffolding` returns
+"" for either, so neither `current_request` ingress seeds it and the
+query-time recall, which runs on the same result, stays silent. The contract
+is unchanged: the session's FIRST non-scaffolding prompt (INV-064).
+
+Gates: `tests/test_surfaces.py` §10c (a 2 330-topic store with a ledger
+directive, a 5 000-character request and a 3 600-character critical row: no
+heading without a body, the total within the cap) and §7 (the predicate, the
+transcript ingress and the live hook); `tests/test_recall.py` §3f (each
+harness turn paired with a control that recalls, and the notification line
+inside a typed question still recalls); `tests/test_directive_enforcement.py`
+§7 (twelve 300-character directives: the closing line and the manifest
+keys). New invariants INV-128 and INV-129; falsification cases
+`unrtopicbody`, `unrtopicrank`, `unrledgerclip`, `unrcritshare`,
+`unrdigestbudget`, `unrdirectivenote`, `unrheadingre`, `unrharnessblocks`,
+`unrharnessturn`, `unrharnessbody`, `unrharnessbom`.
+
 ## [2.18.0] — 2026-10-15
 
 ### The extractor sees the store, so a changed fact replaces its row instead of landing beside it
@@ -5198,7 +5264,7 @@ Two of the six turned out to be worse than they were written up as.
 - **Doc citation coverage nearly doubled.** `tools/citation_check.py` could only
   anchor a citation when the symbol was defined in the *cited* file, so the most
   common shape in these docs — a call site, `` `db.tag_progress_session(...)`
-  (`user_prompt.py:472`) `` — went unchecked: 370 of 594, 62 %. It now anchors
+  (`user_prompt.py:487`) `` — went unchecked: 370 of 594, 62 %. It now anchors
   cross-file citations on the text of the cited range, and **341 of 594 are
   checked** (was 224).
 

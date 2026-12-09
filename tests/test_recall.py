@@ -440,7 +440,30 @@ def section3_query_time_recall(tmp):
             ("private", f"<private>{_subject}</private>", _subject),
             ("no-signal", "ok", _subject),
             ("scaffolding", f"/cc-mem search {_subject}",
-             f"cc-mem search {_subject}"))):
+             f"cc-mem search {_subject}"),
+            # Harness turns (Unreleased): a background task's completion
+            # arrives as a user turn opening with this line, and its body
+            # quotes whatever the task was about — measured reaching the
+            # recall as if it were a question. The control is the same words
+            # typed by the person.
+            ("harness notification",
+             f"[SYSTEM NOTIFICATION - NOT USER INPUT]\n"
+             f"<task-notification>{_subject}</task-notification>", _subject),
+            # The opening line alone decides: the body here is in no block.
+            # The body quotes the stored row, so the whole turn clears the
+            # floor (measured 0.973) and only the line can silence it — with
+            # `_subject` as the body the turn fell under the floor by itself
+            # and `falsify --case unrharnessturn` ran GREEN. The control is
+            # the same turn without the line.
+            ("harness notification, bare body",
+             f"[SYSTEM NOTIFICATION - NOT USER INPUT]\nBackground task "
+             f"finished: {facts[0][1]}",
+             f"Background task finished: {facts[0][1]}"),
+            ("task-notification block",
+             f"<task-notification>{_subject}</task-notification>", _subject),
+            ("browser_instruction block",
+             f"<browser_instruction>{_subject}</browser_instruction>",
+             _subject))):
         try:
             _manifest_p.unlink()
         except OSError:
@@ -452,6 +475,23 @@ def section3_query_time_recall(tmp):
         _check("<cc-memory-recall>" in _c,
                f"§3f control: the same text past the {label} gate DOES recall",
                repr(_c[:200]))
+    # The notification test is anchored at the START of the turn: the same
+    # line quoted inside a person's question leaves the question a question.
+    try:
+        _manifest_p.unlink()
+    except OSError:
+        pass  # why: the last pair's control wrote it; cleared for the same
+        # reason as inside the loop above
+    # Worded close to the stored row on purpose: the line's own five words
+    # lower the overlap, and `_subject` with them falls under the floor
+    # (measured 0.356 < RECALL_MIN_RELEVANCE) — a silence that would not be
+    # the gate's doing.
+    _mid = _fire_p("why was the PreCompact hook timeout raised from 45s to "
+                   "120s, given the [SYSTEM NOTIFICATION - NOT USER INPUT] "
+                   "line it printed", sid="recall-pair-mid").stdout
+    _check("<cc-memory-recall>" in _mid,
+           "§3f the notification line inside a typed question still recalls",
+           repr(_mid[:200]))
 
     # (g) the measurement columns, and de-duplication across turns.
     _man = json.loads((root / _MEM / ".last_recall.json").read_text(

@@ -3479,6 +3479,117 @@ def _break_r17failline(root):
            "            pass  # BREAKAGE\n")
 
 
+# ── Unreleased: every injected item keeps a body; harness turns are no request ─
+
+@case("unrtopicbody", ["tests/test_surfaces.py"],
+      "give each topic a share of the layer divided by the number of topics "
+      "and print it however short -> 2 330 topics become headings with "
+      "8-character bodies")
+def _break_unrtopicbody(root):
+    _patch(root, f"{PKG}/hooks/session_start.py",
+           "        room = min(_TOPIC_BODY_CAP, budget - used - len(head) - 1)\n",
+           "        room = max(8, min(250, (budget - used) // max(len(topics), 1)))  # BREAKAGE\n")
+    _patch(root, f"{PKG}/hooks/session_start.py",
+           "        if body != summary and len(body) < MIN_USEFUL_BODY:\n",
+           "        if False:  # BREAKAGE\n")
+
+
+@case("unrtopicrank", ["tests/test_surfaces.py"],
+      "fill the topics layer in the store's updated_at order -> no-model "
+      "topics stamped by a consolidation crowd out the real ones")
+def _break_unrtopicrank(root):
+    _patch(root, f"{PKG}/hooks/session_start.py",
+           "    topics = _rank_topics(db, project_id, db.get_topics(project_id))\n",
+           "    topics = db.get_topics(project_id)  # BREAKAGE\n")
+
+
+@case("unrledgerclip", ["tests/test_surfaces.py"],
+      "print a directive's demand whole under the layer's cap -> a ledger "
+      "directive is too long for the layer and is skipped entirely")
+def _break_unrledgerclip(root):
+    _patch(root, f"{PKG}/core/plan.py",
+           "        if cap is not None and (len(head) + len(demand)\n",
+           "        if False and cap is not None and (len(head) + len(demand)  # BREAKAGE\n")
+
+
+@case("unrcritshare", ["tests/test_surfaces.py"],
+      "no per-row cap in the critical layer -> one 3 600-character row is "
+      "too long for the layer and is skipped, or takes it")
+def _break_unrcritshare(root):
+    _patch(root, f"{PKG}/hooks/session_start.py",
+           "                       for m in unmerged[:8]], budget, floor=_ENTRY_MIN_CAP)\n",
+           "                       for m in unmerged[:8]], budget, floor=_ENTRY_MIN_CAP) + 10 ** 9  # BREAKAGE\n")
+
+
+@case("unrdigestbudget", ["tests/test_surfaces.py"],
+      "render the PROGRESS digest without its budget -> a 5 000-character "
+      "request pushes §2-§4 past the cut")
+def _break_unrdigestbudget(root):
+    _patch(root, f"{PKG}/hooks/session_start.py",
+           "    text = render_progress_digest(db, project_id, prog, max_todos=10,\n"
+           "                                  budget=budget)\n",
+           "    text = render_progress_digest(db, project_id, prog, max_todos=10)  # BREAKAGE\n")
+
+
+@case("unrharnessblocks", ["tests/test_recall.py"],
+      "drop the three injected-block families from _HARNESS_FAMILIES -> a "
+      "<task-notification> turn reaches the recall as a question")
+def _break_unrharnessblocks(root):
+    _patch(root, f"{PKG}/core/privacy.py",
+           "    (\"<system-reminder>\", \"</system-reminder>\"),\n"
+           "    (\"<browser_instruction>\", \"</browser_instruction>\"),\n"
+           "    (\"<task-notification>\", \"</task-notification>\"),\n",
+           "    # BREAKAGE: the injected-block families removed\n")
+
+
+@case("unrharnessturn", ["tests/test_recall.py"],
+      "stop treating a turn that opens with the notification line as the "
+      "harness -> a background task's report triggers a recall")
+def _break_unrharnessturn(root):
+    _patch(root, f"{PKG}/hooks/user_prompt.py",
+           "    if is_harness_turn(text or \"\"):\n        return \"\"\n",
+           "    pass  # BREAKAGE\n")
+    _patch(root, f"{PKG}/hooks/user_prompt.py",
+           "    if is_harness_turn(body):\n        return \"\"\n",
+           "    pass  # BREAKAGE\n")
+
+
+@case("unrharnessbody", ["tests/test_surfaces.py"],
+      "check only the raw turn, not its block-stripped body -> a "
+      "<system-reminder> block before the notification line hides it")
+def _break_unrharnessbody(root):
+    _patch(root, f"{PKG}/hooks/user_prompt.py",
+           "    if is_harness_turn(body):\n        return \"\"\n",
+           "    pass  # BREAKAGE\n")
+
+
+@case("unrharnessbom", ["tests/test_surfaces.py"],
+      "strip only whitespace before the notification line -> a leading BOM "
+      "or zero-width space makes the harness turn a request")
+def _break_unrharnessbom(root):
+    _patch(root, f"{PKG}/core/privacy.py",
+           "    head = _INVISIBLE_LEAD_RE.sub(\"\", text or \"\", count=1)\n",
+           "    head = (text or \"\").lstrip()  # BREAKAGE\n")
+
+
+@case("unrheadingre", ["tests/test_surfaces.py"],
+      "pop every trailing line that opens with '#' -> a body line '#123 …' "
+      "at the cut is dropped as a heading")
+def _break_unrheadingre(root):
+    _patch(root, f"{PKG}/core/progress.py",
+           "    while out and (not out[-1].strip() or _HEADING_RE.match(out[-1].lstrip())):\n",
+           "    while out and (not out[-1].strip() or out[-1].lstrip().startswith(\"#\")):  # BREAKAGE\n")
+
+
+@case("unrdirectivenote", ["tests/test_directive_enforcement.py"],
+      "skip a directive that does not fit without a closing line -> a "
+      "standing directive leaves the injection unmarked")
+def _break_unrdirectivenote(root):
+    _patch(root, f"{PKG}/hooks/session_start.py",
+           "            + \"\\n\" if len(slugs) < len(rows) else \"\")\n",
+           "            + \"\\n\" if False else \"\")  # BREAKAGE\n")
+
+
 def verify_anchors():
     """Count every registered case's breakage anchors WITHOUT running a gate.
 

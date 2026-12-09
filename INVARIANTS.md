@@ -20,6 +20,7 @@ and is marked *ungated* on purpose.
 
 | Version | Recorded here as |
 |---|---|
+| Unreleased | INV-052, INV-053, INV-054, INV-064, INV-067, INV-126, INV-128, INV-129 |
 | v2.18.0 | INV-127 |
 | v2.17.0 | INV-053, INV-069, INV-123, INV-124, INV-125, INV-126 |
 | v2.16.0 | INV-001, INV-005, INV-010, INV-015, INV-016, INV-017, INV-018, INV-019, INV-020, INV-028, INV-030, INV-038, INV-041, INV-042, INV-043, INV-044, INV-045, INV-049, INV-050, INV-052, INV-053, INV-054, INV-055, INV-056, INV-057, INV-058, INV-059, INV-060, INV-061, INV-062, INV-063, INV-065, INV-069, INV-076, INV-081, INV-082, INV-088, INV-089, INV-094, INV-095, INV-096, INV-112, INV-121, INV-122 |
@@ -524,25 +525,32 @@ injection and a section of PLAN.md, also when there is no plan, drawn by one
 function.** `core.plan.render_directive_lines(rows, style)` serves both
 `session_start._build_directives_layer` and `plan._render_directives_section`;
 constraints first, then most-repeated first; an over-budget row is skipped
-(`_LAYER_SKIP_NOTE`), never the layer. *Gate:*
-`tests/test_directive_enforcement.py` §7; `falsify --case r12directiveinject` /
-`r12directiveplan`. *Source:* v2.12.2 §1; v2.16.0 B5.
+(`_LAYER_SKIP_NOTE`), never the layer. In the injection each row is cut to a
+fair share of the layer (`render_directive_lines(cap=)`, INV-128) and PLAN.md
+prints every row whole. *Gate:*
+`tests/test_directive_enforcement.py` §7; `tests/test_surfaces.py` §10c;
+`falsify --case r12directiveinject` / `r12directiveplan` / `unrledgerclip`.
+*Source:* v2.12.2 §1; v2.16.0 B5; Unreleased.
 
 **INV-053 · The injection is budgeted, and the shares sum to one.**
 `session_start._DEFAULT_BUDGET` is 16 000 characters; `_LAYER_BUDGETS` divides it
 directives 0.10 / topics 0.25 / critical 0.20 / timeline 0.20 / progress 0.15 /
-footer 0.10. The shares bound each layer; the TOTAL is bounded separately, on
+footer 0.10. The shares bound each layer; the items inside a layer share it
+in turn (INV-128); the TOTAL is bounded separately, on
 the final string, by `_INJECTION_CEILING` (INV-126). *Gate:* `tests/smoke_test.py`
 § B1; `falsify --case layerbreak` / `footerbudget`. *Source:* v2.12.2; v2.16.0 B1;
-v2.17.0.
+v2.17.0; Unreleased.
 
 **INV-054 · The PROGRESS layer is a §1-§4 digest of the row, not the file.**
 `core.progress.render_progress_digest` draws request, status, open todos
 (capped, and the cap announces itself) and the plan summary with the file's own
 slot renderers (`_render_request_lines` / `_render_status_lines` /
 `_render_todo_lines`), so the two cannot disagree; the file preview is only for
-a project with a file and no row. *Gate:* `tests/smoke_test.py` § B1;
-`falsify --case r16digest`. *Source:* v2.16.0 B1.
+a project with a file and no row. The four section bodies share the layer's
+budget (`render_progress_digest(budget=)`), so a long §1 cannot push §2-§4 out
+(INV-128). *Gate:* `tests/smoke_test.py` § B1; `tests/test_surfaces.py` §10c;
+`falsify --case r16digest` / `unrdigestbudget`. *Source:* v2.16.0 B1;
+Unreleased.
 
 **INV-055 · The handshake demands PROGRESS.md and nothing else.**
 `_build_forced_reminder` emits ONE numbered Read line; no PROGRESS.md means no
@@ -620,9 +628,31 @@ v2.16.0 A2.
 both `current_request` ingresses, and the seed happens once per session.** The
 live hook and `pre_compact._first_user_request` ask the one function; the seed
 fires on the first NON-scaffolding prompt, recorded by a `cc_mem_seeded_`
-marker, never by the prompt marker being empty. *Gate:*
+marker, never by the prompt marker being empty. A harness turn is
+scaffolding (INV-129). *Gate:*
 `tests/test_surfaces.py` §7; `falsify --case r14slashseed` / `r14seedturn1` /
-`r14seedprev`. *Source:* v2.14.0 §16.
+`r14seedprev`. *Source:* v2.14.0 §16; Unreleased.
+
+**INV-129 · A turn the harness wrote is not the person's request and triggers
+no recall.** `user_prompt.strip_scaffolding` returns "" for a turn that OPENS
+with `core.privacy.HARNESS_TURN_PREFIXES` (`is_harness_turn`; anchored at the
+start, so the same words inside a typed question leave it a question; a
+leading BOM or zero-width character is not an opening), and
+`core.privacy._HARNESS_FAMILIES` strips the blocks other code injects into a
+user turn — `<system-reminder>`, `<browser_instruction>`,
+`<task-notification>` — keeping the words the person typed beside them. Both
+`current_request` ingresses and the query-time recall run on that result.
+A turn that opens with the notification line is not a request even when the
+person typed words after it — by design, the opening line is the harness's
+mark. A matching tag PAIR quoted inside a real question is stripped together
+with its content, and the rest of the question stays.
+The contract stays the session's FIRST non-scaffolding prompt (INV-064).
+*Why:* a project's PROGRESS.md §1 was a `<browser_instruction>` block another
+plugin had put into the first turn, and a background task's notification
+reached the recall as if it were a question. *Gate:* `tests/test_recall.py`
+§3f (each guarded turn paired with a control that DOES recall);
+`tests/test_surfaces.py` §7; `falsify --case unrharnessblocks` /
+`unrharnessturn` / `unrharnessbody` / `unrharnessbom`. *Source:* Unreleased.
 
 **INV-065 · A todo list is the LAST TodoWrite snapshot, and a plan is not a
 todo list.** PreCompact stores the latest snapshot only, with no fall-back to
@@ -637,7 +667,8 @@ instances (§4 through `core/progress.py:_render_plan_section` from
 column with no writer is not a source. *Gate:* see INV-057. *Source:* v2.15.1 §1.
 
 **INV-067 · Query-time recall is CONSERVATIVE and emits ZERO BYTES when nothing
-clears the bar.** `core/recall.py` retrieves with FTS5 BM25 plus the CJK-aware
+clears the bar.** It runs on `strip_scaffolding`'s result, so a harness turn
+recalls nothing (INV-129). `core/recall.py` retrieves with FTS5 BM25 plus the CJK-aware
 overlap coefficient; the floor is `RECALL_MIN_RELEVANCE` on an OVERLAP
 coefficient (never `textsim.jaccard`, whose union denominator scores a
 contained query near zero); a multi-word FTS5 query is reduced to OR-ed terms
@@ -671,14 +702,42 @@ appended last. `build_context` renders, measures against
 `session_start._INJECTION_CEILING` (500 under `core.announce.CONTEXT_CAP_CHARS`,
 leaving room for main()'s two lines) and cuts rendered entries in the
 `_TRIM_*` order — no-model topic lines, the timeline oldest first, real topic
-summaries oldest first, critical rows least important first — never the
+summaries least useful first (`_rank_topics`), critical rows least important first — never the
 directive ledger, the PROGRESS digest, the footer, the frame or the reminder.
 A cut entry keeps its layer share spent (no backfill); a cut critical row is
 kept out of the timeline; the cut is stated inside the injection
 (`core.prompts.TRIM_NOTE`) and to the user (`core.announce.trim_line`), and the
 manifest's `trimmed` names exactly what the shipped text left out. *Gate:*
 `tests/test_surfaces.py` §10; `falsify --case r17fitceiling` / `r17fitorder`.
-*Source:* v2.17.0.
+*Source:* v2.17.0; Unreleased.
+
+**INV-128 · No heading reaches the model without a body, and no item takes
+its section.** The injected sections cut their items with the helpers in
+`core.progress`: `clip_text` cuts at a boundary and marks the cut `…`,
+`clip_ledger` keeps a ledger-shaped text's statement and its NEWEST entries
+(`core.prompts.LEDGER_ELIDED` counts the rest). Topics use a FIXED cap: each
+body is at most `_TOPIC_BODY_CAP`, never a share divided by the number of
+topics, and a topic that cannot keep `MIN_USEFUL_BODY` characters of body is
+left out whole; they are ranked by `session_start._rank_topics` (real
+summaries first, then critical-row count, recency, row count, version —
+never the name). Directives and the critical and timeline rows share their
+layer by `water_level` (an item under the fair cap keeps its size) with a
+FLOOR (`_DIRECTIVE_MIN_CAP`, `_ENTRY_MIN_CAP`) no item is cut below. A row
+past its layer's share is skipped, never the layer; in the topics and
+directives layers the last line then says "N of M shown" and names the
+command that lists them all (`core.prompts.TOPICS_OMITTED_NOTE`,
+`DIRECTIVES_OMITTED_NOTE`), and with none shown that line stands alone,
+without the heading; the inject manifest records `directives_total` and
+`directives_clipped` beside `directive_slugs`. The digest's last-resort cut
+(`truncate_block`) drops a markdown heading (`#{1,6}` and a space) it would
+leave bodiless, never a body line that merely opens with `#`. Stored rows
+are never changed. *Why:* on a project with 2 285 topics each topic got
+`4 000 // 2 285` = 8 characters and the model received headings followed by
+`(no-L...`; a directive used as an append ledger printed whole; a long §1
+pushed §2-§4 of the digest past its cut. *Gate:* `tests/test_surfaces.py`
+§10c; `tests/test_directive_enforcement.py` §7; `falsify --case unrtopicbody` /
+`unrtopicrank` / `unrledgerclip` / `unrcritshare` / `unrdigestbudget` /
+`unrdirectivenote` / `unrheadingre`. *Source:* Unreleased.
 
 **INV-070 · A gate that only runs on clean machines measures clean machines.**
 `tests/test_surfaces.py` §7 counts `_is_container`'s probes rather than timing

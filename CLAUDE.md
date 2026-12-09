@@ -206,16 +206,25 @@ newlines are structure; `python tools/contracts.py` lists the modules.
 
 | Channel | When | Renderer | Budget | De-duplication |
 |---|---|---|---|---|
-| Directive ledger | SessionStart, first layer; also `PLAN.md` even with no plan | `core.plan.render_directive_lines` via `session_start._build_directives_layer` | 0.10 of `_DEFAULT_BUDGET` (16 000 chars) | constraints first, then most-repeated; an over-budget ROW is skipped, never the layer |
-| Knowledge base (topics) | SessionStart | `_build_topics_layer` | 0.25 | a topic with only a fallback summary (`FALLBACK_SUMMARY_PREFIX`) does not cover its critical rows |
-| Critical (unmerged) | SessionStart | `_build_critical_layer` | 0.20 | rows at `CRITICAL_IMPORTANCE`; a topic-covered row is dropped here and recorded as `topic_covered_ids` |
-| Recent (timeline) | SessionStart | `_build_timeline_layer` | 0.20 | ordered by id; never re-lists a row in `shown_ids ∪ covered` |
-| PROGRESS digest | SessionStart | `core.progress.render_progress_digest` via `_build_progress_digest` (§1-§4 of the row, with the file's own slot renderers; file preview only when there is a file and no row) | 0.15 | — |
+| Directive ledger | SessionStart, first layer; also `PLAN.md` even with no plan | `core.plan.render_directive_lines` via `session_start._build_directives_layer` | 0.10 of `_DEFAULT_BUDGET` (16 000 chars); each row a fair share (`water_level`, floor `_DIRECTIVE_MIN_CAP`), a ledger-shaped demand cut to its statement + newest entries (`clip_ledger`) | constraints first, then most-repeated; an over-budget ROW is skipped, never the layer, and `DIRECTIVES_OMITTED_NOTE` says how many were shown; the manifest records `directives_total` and `directives_clipped`; `PLAN.md` prints every row whole |
+| Knowledge base (topics) | SessionStart | `_build_topics_layer`, ordered by `_rank_topics` | 0.25; each topic's body at most `_TOPIC_BODY_CAP` (250), never a share divided by the number of topics | real summaries before fallback ones (`FALLBACK_SUMMARY_PREFIX`, which do not cover their critical rows), then critical-row count, recency, row count; a topic that cannot keep `MIN_USEFUL_BODY` characters of body is left out whole and `TOPICS_OMITTED_NOTE` says how many were shown (with none shown, that line alone, no heading) |
+| Critical (unmerged) | SessionStart | `_build_critical_layer` | 0.20; the eight slots share it (`water_level`, floor `_ENTRY_MIN_CAP`) | rows at `CRITICAL_IMPORTANCE`; a topic-covered row is dropped here and recorded as `topic_covered_ids` |
+| Recent (timeline) | SessionStart | `_build_timeline_layer` | 0.20; the five full rows share what the short ones leave | ordered by id; never re-lists a row in `shown_ids ∪ covered` |
+| PROGRESS digest | SessionStart | `core.progress.render_progress_digest(budget=)` via `_build_progress_digest` (§1-§4 of the row, with the file's own slot renderers; file preview only when there is a file and no row) | 0.15; the four section bodies share it (`water_level`), then `truncate_block` as the last resort | a heading is never left without a body |
 | Footer + forced reminder | SessionStart | `_build_footer`, `_build_forced_reminder(demand_ack=)` | 0.10 | one Read demanded: PROGRESS.md |
 | The whole SessionStart injection | SessionStart | `build_context`'s fitting loop + `_fit_to_ceiling` | `_INJECTION_CEILING` 9 500 chars on the FINAL string (Claude Code caps a hook's context at 10 000 and shows the model a 2 000-char preview past it) | cuts no-model topic lines, then the timeline oldest first, then topic summaries, then critical rows; never the ledger, the digest, the footer or the reminder; says so in `core.prompts.TRIM_NOTE` and the manifest's `trimmed` |
-| Query-time recall | UserPromptSubmit, when `core.recall.is_query_like` | `core.recall.select_recalls` → `render_recall_block` | `RECALL_MAX_ROWS` 3, `RECALL_BUDGET_CHARS` 1 200, floor `RECALL_MIN_RELEVANCE` 0.45 (overlap coefficient), prompt ≥ `RECALL_MIN_PROMPT_CHARS` 12 | session-scoped: skips `shown_ids` of this session's inject manifest and the last 200 ids in `.last_recall.json` (`core.recall.RECALL_MANIFEST`); zero bytes when nothing clears the floor |
+| Query-time recall | UserPromptSubmit, on `strip_scaffolding`'s result (a harness turn — `HARNESS_TURN_PREFIXES`, or only `_HARNESS_FAMILIES` blocks — is "" and recalls nothing), when `core.recall.is_query_like` | `core.recall.select_recalls` → `render_recall_block` | `RECALL_MAX_ROWS` 3, `RECALL_BUDGET_CHARS` 1 200, floor `RECALL_MIN_RELEVANCE` 0.45 (overlap coefficient), prompt ≥ `RECALL_MIN_PROMPT_CHARS` 12 | session-scoped: skips `shown_ids` of this session's inject manifest and the last 200 ids in `.last_recall.json` (`core.recall.RECALL_MANIFEST`); zero bytes when nothing clears the floor |
 | Parked plan advisory | UserPromptSubmit, once | `user_prompt` reads the `core.plan.BLOCK_MARKER_PREFIX` marker Stop wrote | one line | cleared on print |
 | Refusal | Stop, on `blocking_reasons` | `core.plan.render_block_reason` | one JSON document | — |
+
+Fitting text to a budget uses the helpers in `core.progress` (Unreleased):
+`clip_text` cuts at a boundary and marks the cut `…`, `clip_ledger` keeps a
+ledger's statement and newest entries. Topics use a fixed cap
+(`_TOPIC_BODY_CAP`) and a topic that cannot keep `MIN_USEFUL_BODY` characters
+of body is left out whole; directives and the critical and timeline rows
+share their layer by `water_level` with a floor. A row past the share is
+skipped, and the topics and directives layers end with an "N of M shown"
+line — no heading is ever printed without a body.
 
 `source` shapes the SessionStart injection (`session_start._injection_mode`):
 `startup` and `clear` build every layer; `resume` and `fork` restate the
@@ -406,11 +415,15 @@ and `release.yml` → verify the attached assets by downloading them and
 checking them against `SHA256SUMS.txt`. A moved tag
 is a rewritten history.
 
-**Sync.** On this machine Claude Code runs cc-memory from the git working tree
-(directory marketplace in `~/.claude/settings.json`; `hooks/hooks.json` uses
-`${CLAUDE_PLUGIN_ROOT}`), so editing `cc_memory/**.py` updates the live hooks on
-the next session — no copy step; `~/.claude/hooks/cc-memory/` holds only
-`logs/`. Another machine without a checkout uses `cc-memory-installer.exe` from
+**Sync.** On the maintainer's machine Claude Code runs cc-memory from the
+plugin CACHE copy installed from the GitHub marketplace (`skymanbp/cc-memory`;
+`installed_plugins.json` under the user's `.claude/plugins/` names the cache
+folder, the version and the commit), not from the git working tree:
+`hooks/hooks.json` uses `${CLAUDE_PLUGIN_ROOT}`, which is that cache folder.
+Editing `cc_memory/**.py` therefore changes nothing live until a release is
+published and the plugin is updated in place (`claude plugin marketplace
+update cc-memory`, then `claude plugin update cc-memory@cc-memory`);
+`~/.claude/hooks/cc-memory/` holds only `logs/`. Another machine without a checkout uses `cc-memory-installer.exe` from
 the GitHub Release, which lays the package FLAT under
 `~/.claude/hooks/cc-memory/` (no `cc_memory/` segment), copies the surfaces into
 `~/.claude/{commands,agents,skills}` and registers the hooks in

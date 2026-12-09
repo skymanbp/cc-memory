@@ -50,7 +50,8 @@ from core.modes import SENSITIVE_TOOLS
 # anchor, and every field it renders originates outside the plugin.
 from core.privacy import (clean_for_storage, neutralize_block,
                           neutralize_document, neutralize_inline)
-from core.progress import ensure_memory_dir
+from core.progress import (MIN_USEFUL_BODY, clip_ledger, clip_text,
+                           ensure_memory_dir)
 from core.prompts import PLAN_MD_HEADER
 
 # This module had no logger through v2.5.2, which is why every failure inside
@@ -610,8 +611,17 @@ def _render_directives_section(directives: Optional[List[Dict]]) -> List[str]:
 
 
 def render_directive_lines(rows: Optional[List[Dict]],
-                           style: str = "plan") -> List[Tuple[str, str]]:
+                           style: str = "plan",
+                           cap: Optional[int] = None) -> List[Tuple[str, str]]:
     """`(slug, line)` per directive: constraints first, then most-repeated first.
+
+    `cap` (the injection layer's, Unreleased N2): each line in about that many
+    characters. A project may use `demand` as an append ledger — the
+    statement, then ` · <date>: …` entries, newest last — and one such row
+    printed whole used to take the layer's share. The demand is cut by
+    `core.progress.clip_ledger` (the statement, then the NEWEST entries that
+    fit) and the quote by `clip_text`; stored rows are never changed, and
+    PLAN.md (`cap=None`) still prints every row whole.
 
     THE ledger renderer (v2.16.0, B5). PLAN.md's section above and the
     SessionStart injection layer (`session_start._build_directives_layer`)
@@ -634,9 +644,15 @@ def render_directive_lines(rows: Optional[List[Dict]],
         demand = neutralize_inline(str(r.get("demand") or ""))
         quote = neutralize_inline(str(r.get("quote") or ""))
         if style == "inject":
-            line = f"- [{kind}] {slug} (stated ×{n}): {demand}"
+            head = f"- [{kind}] {slug} (stated ×{n}): "
         else:
-            line = f"- **{slug}** ({kind}, stated ×{n}): {demand}"
+            head = f"- **{slug}** ({kind}, stated ×{n}): "
+        if cap is not None and (len(head) + len(demand)
+                                + (len(quote) + 5 if quote else 0)) > cap:
+            quote = clip_text(quote, max(MIN_USEFUL_BODY, cap // 4))
+            room = cap - len(head) - (len(quote) + 5 if quote else 0)
+            demand = clip_ledger(demand, max(MIN_USEFUL_BODY, room))
+        line = head + demand
         if quote:
             line += f' — "{quote}"'
         out.append((str(r.get("slug") or ""), line))

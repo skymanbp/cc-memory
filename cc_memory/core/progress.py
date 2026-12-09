@@ -206,6 +206,134 @@ _MAX_PROGRESS_BYTES = 256 * 1024
 _MAX_PLAN_STEPS_RENDERED = 8
 
 
+# ── Fitting text to a budget: the shared helpers (Unreleased, N5) ──────────
+# Every injected section had its own cut, and two shapes of the same defect
+# came out of them. A share divided by the number of ITEMS left each item a
+# few characters: measured on a project with 2 285 topics, the topics layer
+# gave every topic `max(8, 4 000 // 2 285)` = 8 characters, so each line was
+# a heading and `(no-L...` — 19 headings with no body reached the model. And
+# a cut with no per-item bound let one item take the whole share: a standing
+# directive whose `demand` the project used as an append ledger
+# (`statement · <date>: … · <date>: …`, thousands of characters) printed in
+# full. The rule the sections now share: each item gets a bounded cap (a
+# fixed one for topics, a FAIR one above a floor from `water_level` for the
+# other layers), an item is cut at a boundary and says so with `…`
+# (`clip_text`), a ledger keeps its statement and its NEWEST entries
+# (`clip_ledger`), and an item that cannot keep `MIN_USEFUL_BODY`
+# characters of body is left out whole — a heading with no body carries no
+# information. The section builders in `hooks/session_start.py`, the
+# directive renderer in `core/plan.py` and the digest below call these.
+ELLIPSIS = "…"
+# Shortest body worth printing under a heading. A body that is complete at
+# fewer characters is printed whole; one that would have to be cut below this
+# is left out with its heading.
+MIN_USEFUL_BODY = 40
+# The separator a ledger-shaped text uses between its statement and its
+# entries (` · `, the middle dot the CLI and the directive ledger write).
+LEDGER_SEP = " · "
+
+
+def clip_text(text: str, cap: int) -> str:
+    """`text` in at most `cap` characters. A cut ends at the last line break,
+    sentence end or space in the final 40% of the room when there is one
+    (CJK text often has none, and is cut at the character), and ends in
+    `ELLIPSIS`. Untouched when it already fits; "" when `cap` < 1."""
+    text = str(text or "")
+    if len(text) <= cap:
+        return text
+    if cap < 1:
+        return ""
+    room = cap - len(ELLIPSIS)
+    head = text[:room]
+    floor = int(room * 0.6)
+    for sep in ("\n", "。", ". ", "; ", "；", " "):
+        at = head.rfind(sep)
+        if at >= floor:
+            head = head[:at + len(sep.rstrip())]   # keep the stop, not the space
+            break
+    return head.rstrip() + ELLIPSIS
+
+
+def clip_ledger(text: str, cap: int, sep: str = LEDGER_SEP) -> str:
+    """A ledger-shaped `text` (`statement<sep>entry<sep>entry…`, newest LAST)
+    in at most `cap` characters: the statement first (clipped to two thirds
+    of the cap when entries follow), then as many of the NEWEST entries as
+    fit, in their own order, after one marker that counts the entries left
+    out (`core.prompts.LEDGER_ELIDED`). With no entry whole in the room, the
+    newest one is clipped. Text without `sep` is `clip_text`."""
+    from core.prompts import LEDGER_ELIDED
+    text = str(text or "")
+    if len(text) <= cap:
+        return text
+    parts = text.split(sep)
+    if len(parts) < 2:
+        return clip_text(text, cap)
+    statement = clip_text(parts[0], max(MIN_USEFUL_BODY, cap * 2 // 3))
+    entries = parts[1:]
+    kept = []
+    for entry in reversed(entries):
+        omitted = len(entries) - len(kept) - 1
+        marker = (sep + LEDGER_ELIDED.format(n=omitted)) if omitted else ""
+        size = (len(statement) + len(marker)
+                + sum(len(sep) + len(e) for e in [entry] + kept))
+        if size > cap:
+            break
+        kept.insert(0, entry)
+    if not kept:
+        marker = sep + LEDGER_ELIDED.format(n=len(entries) - 1) if len(entries) > 1 else ""
+        room = cap - len(statement) - len(marker) - len(sep)
+        if room >= MIN_USEFUL_BODY:
+            kept = [clip_text(entries[-1], room)]
+        else:
+            return clip_text(statement, cap)
+    omitted = len(entries) - len(kept)
+    marker = (sep + LEDGER_ELIDED.format(n=omitted)) if omitted else ""
+    return statement + marker + "".join(sep + e for e in kept)
+
+
+def water_level(sizes, room: int, floor: int = 0) -> int:
+    """The one per-item cap `L` with `sum(min(s, L)) <= room`: items smaller
+    than a fair share keep their size and give the rest to the larger ones
+    (water-filling). Never below `floor`, so a sea of items leaves the later
+    ones out rather than shrinking every one to nothing; the caller skips
+    what does not fit. `max(sizes)` when everything fits."""
+    sizes = sorted(int(s) for s in sizes)
+    left = max(0, int(room))
+    for i, s in enumerate(sizes):
+        share = left // (len(sizes) - i)
+        if s > share:
+            return max(floor, share)
+        left -= s
+    return max([floor] + sizes)
+
+
+# A markdown ATX heading: one to six `#`, then a space or the end of the
+# line. A body line that merely opens with `#` (`#123 fixed`, `#hashtag`) is
+# content and stays.
+_HEADING_RE = re.compile(r"#{1,6}(\s|$)")
+
+
+def _drop_bare_headings(lines: List[str]) -> List[str]:
+    """Trailing markdown headings (and blank lines) with nothing under them
+    removed — what a cut at a line boundary leaves when it lands right after
+    a `## ` line. Only a real heading (`_HEADING_RE`) is a heading."""
+    out = list(lines)
+    while out and (not out[-1].strip() or _HEADING_RE.match(out[-1].lstrip())):
+        out.pop()
+    return out
+
+
+def truncate_block(text: str, budget: int, tail: str) -> str:
+    """`text` cut at a line boundary to fit `budget`, `tail` appended on its
+    own line; a heading the cut left bodiless goes too. The last-resort cut
+    under the per-section caps of `render_progress_digest` and the PROGRESS
+    preview (`hooks/session_start.py`)."""
+    if len(text) <= budget:
+        return text
+    lines = text[:budget].rsplit("\n", 1)[0].split("\n")
+    return "\n".join(_drop_bare_headings(lines)) + "\n" + tail
+
+
 def _coerce_entries(value, str_key: str) -> List[Dict]:
     """Normalize a list column that is *supposed* to hold dicts.
 
@@ -517,7 +645,8 @@ def _render_critical_lines(db: MemoryDB, project_id: int) -> List[str]:
 
 
 def render_progress_digest(db: MemoryDB, project_id: int, prog: Dict,
-                           max_todos: int = 10) -> str:
+                           max_todos: int = 10,
+                           budget: Optional[int] = None) -> str:
     """§1–§4 of PROGRESS.md as ONE block, for the SessionStart injection.
 
     v2.16.0 (B1). The injection used to embed the WHOLE file (byte-identical
@@ -530,16 +659,35 @@ def render_progress_digest(db: MemoryDB, project_id: int, prog: Dict,
     the transcript pointer are what the Read is for). The same slot
     renderers as the file, so the two cannot disagree, and the assembled
     text is swept exactly as the file is.
+
+    `budget` (Unreleased, N5): the four section BODIES share it by
+    `water_level`, each cut by `clip_text` and marked `…`, so every heading
+    keeps a body and one long section — a pasted request, a status that
+    grew for weeks — no longer pushes the sections after it past the cut
+    the caller makes. The headings are not cut.
     """
-    lines = ["## 1. Current Request", ""]
-    lines += _render_request_lines(prog)
-    lines += ["", "## 2. Status", ""]
-    lines += _render_status_lines(prog)
-    lines += ["", "## 3. Open Todos", ""]
-    lines += _render_todo_lines(prog, max_todos=max_todos)
-    lines += ["", "## 4. Plan (sequenced next steps)", ""]
-    lines += _render_plan_section(db, project_id, prog)
-    return neutralize_document("\n".join(lines))
+    sections = [
+        ("## 1. Current Request", "\n".join(_render_request_lines(prog))),
+        ("## 2. Status", "\n".join(_render_status_lines(prog))),
+        ("## 3. Open Todos", "\n".join(_render_todo_lines(prog, max_todos=max_todos))),
+        ("## 4. Plan (sequenced next steps)",
+         "\n".join(_render_plan_section(db, project_id, prog))),
+    ]
+    if budget is not None:
+        frame = len(_join_digest([(h, "") for h, _b in sections]))
+        cap = water_level([len(b) for _h, b in sections], budget - frame,
+                          floor=MIN_USEFUL_BODY * 2)
+        sections = [(h, clip_text(b, cap)) for h, b in sections]
+    return neutralize_document(_join_digest(sections))
+
+
+def _join_digest(sections) -> str:
+    """The digest's sections as one text: a blank line between sections and
+    between each heading and its body."""
+    lines: List[str] = []
+    for head, body in sections:
+        lines += ([""] if lines else []) + [head, "", body]
+    return "\n".join(lines)
 
 
 def _render_session_section(db: MemoryDB, project_id: int, prog: Dict) -> List[str]:

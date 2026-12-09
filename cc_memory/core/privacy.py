@@ -179,7 +179,39 @@ _HARNESS_FAMILIES = (
     ("<command-name>", "</command-name>"),
     ("<command-message>", "</command-message>"),
     ("<command-args>", "</command-args>"),
+    # Blocks the harness or another plugin puts into a user turn (Unreleased,
+    # N3). Measured on a real project: PROGRESS.md §1 "Current Request" was a
+    # `<browser_instruction># Claude in Chrome browser automation …` block,
+    # not anything the person typed, and a background task's
+    # `<task-notification>` reached the per-prompt recall as if it were a
+    # question. A turn that is nothing else strips to "" and the ingress
+    # takes the next one; a request typed beside such a block keeps its words.
+    ("<system-reminder>", "</system-reminder>"),
+    ("<browser_instruction>", "</browser_instruction>"),
+    ("<task-notification>", "</task-notification>"),
 )
+
+# Openings that mark a WHOLE user turn as the harness speaking, not the
+# person (Unreleased, N3/N4): Claude Code hands a background task's
+# completion to the model as a user turn beginning with this line. Matched
+# only at the start of the turn (after leading whitespace), exactly as
+# spelled; anything else is the person's text and is treated as today.
+HARNESS_TURN_PREFIXES = ("[SYSTEM NOTIFICATION - NOT USER INPUT]",)
+
+# What may stand before that opening besides whitespace: a byte-order mark or
+# a zero-width character an editor, a clipboard or a pipe put there. Neither
+# is visible, and `str.lstrip()` keeps both, so a leading U+FEFF defeated the
+# match.
+_INVISIBLE_LEAD_RE = re.compile(r"^[\s﻿​‌‍⁠]+")
+
+
+def is_harness_turn(text: str) -> bool:
+    """True when `text` OPENS with a `HARNESS_TURN_PREFIXES` line — a turn
+    the harness wrote, which is neither the person's request nor a question
+    to retrieve memories for. Leading whitespace and invisible characters
+    (`_INVISIBLE_LEAD_RE`) do not count as an opening."""
+    head = _INVISIBLE_LEAD_RE.sub("", text or "", count=1)
+    return any(head.startswith(p) for p in HARNESS_TURN_PREFIXES)
 
 
 # Span tokens are matched CASE-INSENSITIVELY, like `_MARKER_TAG_RE` has been

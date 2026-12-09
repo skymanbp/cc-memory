@@ -248,7 +248,7 @@ r8antipatch` proves the assertion goes red when a bypass caller appears.
 |-----------|---------------|
 | `PreCompact` hook | `upsert_batch(db, pid, sid, extracted_list)` (`hooks/pre_compact.py:715`) — no `memory_dir`: the compaction renders MEMORY.md once, at its end, after the keywords and the session summary (`regenerate_memory_index`, `hooks/pre_compact.py:848`) |
 | `Stop` observer | `upsert_batch(db, pid, session_row, observer_list, memory_dir)` (`hooks/stop.py:556`) — the session's `sessions` row, claimed by the observer when PreCompact has not yet (v2.16.0) |
-| `SessionStart` retroactive save | `upsert_batch(db, pid, sid, memories, memory_dir=memory_dir)` (`hooks/session_start.py:1675`) — un-saved prior sessions |
+| `SessionStart` retroactive save | `upsert_batch(db, pid, sid, memories, memory_dir=memory_dir)` (`hooks/session_start.py:1797`) — un-saved prior sessions |
 | `/save-memories` skill | `upsert_batch(db, pid, None, memories, memory_dir=mem_dir)` (`skills/save-memories/SKILL.md:180`) — `mem_dir` is `core.layout.memory_dir(project)`, never a hand-spelled join |
 | `mem.py add` CLI | `upsert_smart(...)` (`cli/mem.py:1254`); then `regenerate_memory_index(...)` (`cli/mem.py:1293`) |
 | `mcp/server.py handle_memory_add` | `upsert_smart(...)` (`mcp/server.py:627`); then `regenerate_memory_index(...)` (`mcp/server.py:642`) |
@@ -441,7 +441,7 @@ the extractor did not see.
 - Don't "patch" MEMORY.md by hand or expect another path to refresh it. Call
   `regenerate_memory_index` after any non-trivial state change. The generated
   file carries its own DO-NOT-EDIT banner (`MEMORY_MD_NOTICE`,
-  `core/prompts.py:107-113`).
+  `core/prompts.py:124-130`).
 
 ### Verification
 
@@ -489,7 +489,7 @@ v2.1 fixed this with **PROGRESS.md** (always-full-rewrite from a SQL row) +
 a **forced `<system-reminder>` injection at SessionStart**. The legacy
 `SESSION_HANDOFF.md` is renamed to `SESSION_HANDOFF.md.v2.bak` on the first
 PreCompact under v2.1+ (one-shot migration `migrate_legacy_handoff`,
-`core/progress.py:808-826`, called from `hooks/pre_compact.py:578`).
+`core/progress.py:956-974`, called from `hooks/pre_compact.py:578`).
 
 ### PROGRESS.md is the SOT
 
@@ -497,24 +497,24 @@ PreCompact under v2.1+ (one-shot migration `migrate_legacy_handoff`,
 from the `progress` SQL row. Schema (`cc_memory/core/db.py:_MIGRATIONS:v3_progress`
 at `db.py:198-212`, plus the two v5 session-annotation columns at `db.py:241-244`).
 §0 additionally reads the `sessions` / `session_summaries` tables via
-`db.get_recent_sessions` (`core/progress.py:585`; `core/db.py:3144-3198`), and
+`db.get_recent_sessions` (`core/progress.py:698`; `core/db.py:3144-3198`), and
 §4 / §5 read the live stores (`plan_active`, `memories`) at render time:
 
 | Column | Type | Primary source · Fallbacks |
 |--------|------|---------------------------|
 | `project_id` | INTEGER PK | `upsert_project` |
-| `current_request` | TEXT | UserPromptSubmit, first non-scaffolding prompt, once per session (`strip_scaffolding`, `user_prompt.py:94-118`) → PreCompact `_first_user_request(window.head)` (`pre_compact.py:315-372`, called at `:724`); it skips the leading `queue-operation` / `attachment` meta rows and empty-content user rows (v2.4.2), and its own `max_scan` is 200, but `window.head` holds at most `_DEFAULT_HEAD_RECORDS` (40, `core/extractor.py:134`) records, so 40 is the effective cap → `session_summaries.request` (`collect_progress_state`, `progress.py:280`) |
-| `status_done` | TEXT | `session_summaries.completed` (`collect_progress_state`, `progress.py:274`); PreCompact fills it from the extraction's `result` / `decision` memories (the `insert_session_summary` call in PreCompact's `main`, `pre_compact.py:749-758`), falling back to the observed Edit/Write paths only when the extractor returned no outcome. Before v2.8.0 it was ALWAYS that path list, so §2 "Done" rendered a file dump instead of what was accomplished. SessionStart fills it if empty (`_refresh_progress_row`, `session_start.py:1237-1404`) |
+| `current_request` | TEXT | UserPromptSubmit, first non-scaffolding prompt, once per session (`strip_scaffolding`, `user_prompt.py:94-118`) → PreCompact `_first_user_request(window.head)` (`pre_compact.py:315-372`, called at `:724`); it skips the leading `queue-operation` / `attachment` meta rows and empty-content user rows (v2.4.2), and its own `max_scan` is 200, but `window.head` holds at most `_DEFAULT_HEAD_RECORDS` (40, `core/extractor.py:134`) records, so 40 is the effective cap → `session_summaries.request` (`collect_progress_state`, `progress.py:360-416`) |
+| `status_done` | TEXT | `session_summaries.completed` (`collect_progress_state`, `progress.py:360-416`); PreCompact fills it from the extraction's `result` / `decision` memories (the `insert_session_summary` call in PreCompact's `main`, `pre_compact.py:749-758`), falling back to the observed Edit/Write paths only when the extractor returned no outcome. Before v2.8.0 it was ALWAYS that path list, so §2 "Done" rendered a file dump instead of what was accomplished. SessionStart fills it if empty (`_refresh_progress_row`, `session_start.py:1237-1404`) |
 | `status_in_flight` | TEXT | `session_summaries.learned`, filled from the extraction's `arch` / `config` / `bug` memories (the `insert_session_summary` call in PreCompact's `main`, `pre_compact.py:751-756`). Before v2.8.0 PreCompact hard-coded it to `""`, so §2 "In-flight" rendered `*(none active)*` unconditionally — structurally, not because nothing was in flight |
-| `status_blocked` | TEXT | Explicit `patch_progress(status_blocked=...)` — no in-tree caller does this today; it is an API for external tooling. A repo-wide grep finds only the schema default (`_MIGRATIONS`, `core/db.py:204`; `upsert_progress` defaults, `:2887`); the empty seed (`collect_progress_state`, `core/progress.py:283`); and the read (`_render_status_lines`, `core/progress.py:454-467`) |
-| `open_todos` | JSON | PreCompact `extract_latest_todo_state(window)` (`core/extractor.py:532`) via `ext["latest_todos"]` (`build_extraction`, `core/extractor.py:813`; read into `collect_progress_state` at `pre_compact.py:787`) → SessionStart tier-3 prior-transcript mine (`_refresh_progress_row`, `session_start.py:1237-1404`) — its only fallback since v2.16.0 (D6): the `session_summary.next_steps`-split-by-`;` last resort is gone. Only non-`completed` todos are kept (`collect_progress_state`, `progress.py:253-262`) |
-| `plan` | TEXT | LEGACY fallback for §4, which renders the live `plan_active` row first (`_render_plan_section`, `progress.py:373-440`). The column holds `session_summaries.next_steps` — sourced from the latest TodoWrite pending items if any, else from LLM-extracted `task` memories (the `insert_session_summary` call, `pre_compact.py:767`); propagated by `collect_progress_state` (`progress.py:277,285`); filled-if-empty by `_refresh_progress_row` (`session_start.py:1237-1404`) |
+| `status_blocked` | TEXT | Explicit `patch_progress(status_blocked=...)` — no in-tree caller does this today; it is an API for external tooling. A repo-wide grep finds only the schema default (`_MIGRATIONS`, `core/db.py:204`; `upsert_progress` defaults, `:2887`); the empty seed (`collect_progress_state`, `core/progress.py:360-416`); and the read (`_render_status_lines`, `core/progress.py:575-588`) |
+| `open_todos` | JSON | PreCompact `extract_latest_todo_state(window)` (`core/extractor.py:532`) via `ext["latest_todos"]` (`build_extraction`, `core/extractor.py:813`; read into `collect_progress_state` at `pre_compact.py:787`) → SessionStart tier-3 prior-transcript mine (`_refresh_progress_row`, `session_start.py:1237-1404`) — its only fallback since v2.16.0 (D6): the `session_summary.next_steps`-split-by-`;` last resort is gone. Only non-`completed` todos are kept (`collect_progress_state`, `progress.py:360-416`) |
+| `plan` | TEXT | LEGACY fallback for §4, which renders the live `plan_active` row first (`_render_plan_section`, `progress.py:499-566`). The column holds `session_summaries.next_steps` — sourced from the latest TodoWrite pending items if any, else from LLM-extracted `task` memories (the `insert_session_summary` call, `pre_compact.py:767`); propagated by `collect_progress_state` (`progress.py:360-416,285`); filled-if-empty by `_refresh_progress_row` (`session_start.py:1237-1404`) |
 | `critical_context` | JSON | RETIRED (v2.16.0): written as `[]`, no reader — §5 reads `db.get_critical_memories` at render time (`progress.py:_render_critical_lines`), so an archived or superseded row leaves the file on the next render instead of surviving in a snapshot; the dashboard's Progress/Plan tab no longer shows it either |
-| `files_touched` | JSON | `observations` table (`files_from_observations`, `pre_compact.py:735`; `collect_progress_state`, `progress.py:264-271`); Stop per-turn patch (`_patch_progress_from_recent_obs`, `stop.py:688-704`); SessionStart tier-2C (`_refresh_progress_row`, `session_start.py:1237-1404`) → tier-3 prior-transcript `extract_file_changes` (`_refresh_progress_row`, `session_start.py:1237-1404`) |
+| `files_touched` | JSON | `observations` table (`files_from_observations`, `pre_compact.py:735`; `collect_progress_state`, `progress.py:360-416`); Stop per-turn patch (`_patch_progress_from_recent_obs`, `stop.py:688-704`); SessionStart tier-2C (`_refresh_progress_row`, `session_start.py:1237-1404`) → tier-3 prior-transcript `extract_file_changes` (`_refresh_progress_row`, `session_start.py:1237-1404`) |
 | `transcript_ptr` | TEXT | PreCompact `transcript_path` resolved absolute (`collect_progress_state(transcript_ptr=…)`, `pre_compact.py:787`) → tier-3 `find_latest_transcript(cwd, exclude_session_id=...)` (`_refresh_progress_row`, `session_start.py:1237-1404`) |
 | `updated_at` | TEXT | ISO timestamp, stamped by `upsert_progress` (`db.py:2872-2948`) and `patch_progress` (`:2968-3007`) |
-| `trigger_type` | TEXT | "auto" \| "manual" (PreCompact passes the host's own trigger string through — `collect_progress_state(trigger_type=trigger)`, `pre_compact.py:787`; `"precompact"` is only `collect_progress_state`'s default kwarg at `progress.py:234-241` and is always overridden); "stop" (`patch_progress`, `stop.py:699`); "user_prompt" \| "resume_request" (`patch_progress`, `user_prompt.py:449`); "session_start_refresh" (`_refresh_progress_row`, `session_start.py:1237-1404`) |
-| `current_session_id` | TEXT | `db.tag_progress_session` only (`db.py:3118-3142`) — `tag_progress_session` is called by PreCompact (`pre_compact.py:804`), Stop (`stop.py:817`), SessionStart (`session_start.py:1237-1404`), UserPromptSubmit (`user_prompt.py:472`) |
+| `trigger_type` | TEXT | "auto" \| "manual" (PreCompact passes the host's own trigger string through — `collect_progress_state(trigger_type=trigger)`, `pre_compact.py:787`; `"precompact"` is only `collect_progress_state`'s default kwarg at `progress.py:360-416` and is always overridden); "stop" (`patch_progress`, `stop.py:699`); "user_prompt" \| "resume_request" (`patch_progress`, `user_prompt.py:464`); "session_start_refresh" (`_refresh_progress_row`, `session_start.py:1237-1404`) |
+| `current_session_id` | TEXT | `db.tag_progress_session` only (`db.py:3118-3142`) — `tag_progress_session` is called by PreCompact (`pre_compact.py:804`), Stop (`stop.py:817`), SessionStart (`session_start.py:1237-1404`), UserPromptSubmit (`user_prompt.py:487`) |
 | `session_started_at` | TEXT | `db.tag_progress_session` — reset only when the stored sid changes; `upsert_progress` preserves both across a full rewrite (`db.py:2872-2948`) |
 
 The rendered Markdown (sections 0-7 in
@@ -524,17 +524,17 @@ update paths (PreCompact / Stop / UserPromptSubmit / SessionStart refresh) —
 plus the two manual regenerators, `/cc-mem progress` (`cli/mem.py:1484-1507`) and the
 MCP `progress_regenerate` tool (`mcp/server.py:719-728`) — will overwrite it.
 All six `write_progress_md` call sites: `pre_compact.py:806`, `stop.py:713`,
-`user_prompt.py:464`, `session_start.py:1413`, `cli/mem.py:1528`,
+`user_prompt.py:479`, `session_start.py:1535`, `cli/mem.py:1528`,
 `mcp/server.py:727`.
 
 ### Rendered layout (§0-§7)
 
-`write_progress_md` (`core/progress.py:611-750`) emits, in order:
+`write_progress_md` (`core/progress.py:759-898`) emits, in order:
 
 | Block | Source | Empty-state text |
 |-------|--------|------------------|
-| `# PROGRESS — <project name>` + `*Generated: <updated_at>* · via <trigger> · <project path>` | `write_progress_md` head, `progress.py:646-651` | — |
-| Blockquote: "SINGLE SOURCE OF TRUTH for session handoff … **Never append. Never patch by hand.**" | `PROGRESS_MD_NOTICE` (`core/prompts.py:94-97`) | — |
+| `# PROGRESS — <project name>` + `*Generated: <updated_at>* · via <trigger> · <project path>` | `write_progress_md` head, `progress.py:759-898` | — |
+| Blockquote: "SINGLE SOURCE OF TRUTH for session handoff … **Never append. Never patch by hand.**" | `PROGRESS_MD_NOTICE` (`core/prompts.py:111-114`) | — |
 | `## 0. Session` | `_render_session_section`, `:540-608` (heading emitted at `:558`) | `⚪ **Current session**: *(no session tagged …)*` (`:576`) and `*(no prior compacted sessions yet)*` (`:585`) |
 | `## 1. Current Request` | `_render_request_lines`, `:443-446` | `*(no request recorded yet)*` |
 | `## 2. Status` — **Done** / **In-flight** / **Blocked** | `_render_status_lines` | `*(none yet)*` / `*(none active)*` / the **Blocked** line only when a patch set `status_blocked` (v2.16.0 — no writer fills it) |
@@ -543,7 +543,7 @@ All six `write_progress_md` call sites: `pre_compact.py:806`, `stop.py:713`,
 | `## 5. Critical Context (must-know memories)` — up to 10 `- #id \`category\` [topic] content` | `_render_critical_lines`, `:486-511` | `*(no critical memories)*` |
 | `## 6. Files Touched This Session` — grouped by action, ≤30 paths per action | `:687-704` | `*(no files touched)*` |
 | `## 7. Pre-compact Transcript Pointer` | `:707-725` | `*(transcript pointer not yet recorded)*` |
-| Footer: `---` + "This file is the handoff contract for the next session. Read it FIRST." + a spec pointer line | `PROGRESS_MD_FOOTER` (`core/prompts.py:98-103`) | — |
+| Footer: `---` + "This file is the handoff contract for the next session. Read it FIRST." + a spec pointer line | `PROGRESS_MD_FOOTER` (`core/prompts.py:115-120`) | — |
 
 §0 is the v5 session annotation and sits **first** on purpose: a reader must be
 able to tell immediately whether the row is its own session's write or a stale
@@ -562,7 +562,7 @@ whitespace-flattened and truncated at 100 chars (`:578-607`).
    - Triggered: Claude Code's automatic compaction OR manual `/compact`.
    - `collect_progress_state(...)` builds the full state from
      `extracted_memories + observations + session_summaries`
-     (`progress.py:234-290`; `collect_progress_state` called at `pre_compact.py:787`).
+     (`progress.py:360-416`; `collect_progress_state` called at `pre_compact.py:787`).
    - Only the observations above `MemoryDB.observer_cursor` reach the LLM
      extraction (v2.16.0, A4): the rows at or below it were fed by the Stop
      observer already, and PreCompact deletes them whether extraction ran or not.
@@ -588,12 +588,22 @@ whitespace-flattened and truncated at 100 chars (`:578-607`).
      its slash. Through v2.13.2 the hook stripped the leading `/` and seeded
      whatever followed on turn 1, so `/ccm-load` became §1 ("ccm-load") until
      the first compaction (v2.14.0).
+   - A turn the HARNESS wrote is scaffolding too (Unreleased): one that opens
+     with `core.privacy.HARNESS_TURN_PREFIXES` (a background task's
+     `[SYSTEM NOTIFICATION - NOT USER INPUT]`, matched at the start only) is
+     "" whole, and the blocks other code injects into a user turn
+     (`<system-reminder>`, `<browser_instruction>`, `<task-notification>`,
+     in `_HARNESS_FAMILIES`) are stripped like the slash-command wrappers,
+     keeping any words the person typed beside them. Measured before: a
+     project's §1 was a `<browser_instruction># Claude in Chrome …` block.
+     The query-time recall runs on the same result, so a harness turn
+     triggers no recall either.
    - The seed happens ONCE per session, recorded by a `cc_mem_seeded_` temp
      marker (registered in `ui/installer.py`'s sweep) — not by the prompt
      marker being empty, which a scaffolding or an entirely-private turn also
      leaves empty and which would re-seed a later prompt as the session's
      request.
-   - `db.tag_progress_session(...)` (`user_prompt.py:472`) then
+   - `db.tag_progress_session(...)` (`user_prompt.py:487`) then
      `db.patch_progress(current_request=<prompt>, trigger_type="user_prompt" | "resume_request")`
      (`:459`).
    - `write_progress_md(...)` rewrites (`:460`).
@@ -601,7 +611,7 @@ whitespace-flattened and truncated at 100 chars (`:578-607`).
    - If the prompt is exactly one of the **resume signals** (`""`, `"继续"`,
      `"接着"`, `"接着做"`, `"接着干"`, `"继续干"`, `"resume"`, `"continue"`,
      `"go on"`, `"keep going"` — `core.prompts.RESUME_TRIGGERS`, the one
-     spelling, read at `user_prompt.py:481`), the trigger_type is
+     spelling, read at `user_prompt.py:496`), the trigger_type is
      set to `"resume_request"` so downstream tooling (and the forced reminder's
      RESUME PROTOCOL) can act on it.
 
@@ -620,18 +630,18 @@ whitespace-flattened and truncated at 100 chars (`:578-607`).
    - EMPTY is not NEVER WRITTEN. `[]` is falsy, so an `open_todos` PreCompact
      wrote empty because nothing was pending read as an unfilled field. Where
      `progress.trigger_type` says a full rewrite settled the row
-     (`progress_was_fully_written`, `session_start.py:1190-1216`), the mined
+     (`progress_was_fully_written`, `session_start.py:1324-1350`), the mined
      work lists — `open_todos` and `files_touched` — are left exactly as that
      rewrite left them. LIMIT: the column records the LAST writer and the Stop
      hook stamps `"stop"` every turn, so the fact protects the compact/resume
      start that FOLLOWS a rewrite and no longer.
    - On `source="compact"` / `"resume"` tier 3 mines the CURRENT transcript
-     (`tier3_exclusion`, `session_start.py:1219-1234`): the session id is unchanged
+     (`tier3_exclusion`, `session_start.py:1353-1368`): the session id is unchanged
      and that file IS the history. Excluding it handed the mine to the newest
      OTHER session on disk, whose pending TodoWrite items then reached
      PROGRESS.md §3 as this session's own.
    - Fill-only-empty: never overwrites a non-empty field upstream wrote
-     (contract stated at `session_start.py:1182`).
+     (contract stated at `session_start.py:1304`).
    - Sources, in order: DB session_summary (`status_done`,
      `status_in_flight`, `plan`) / observations (`files_touched`), then (if
      still empty) mining the transcript `tier3_exclusion` selects — the
@@ -701,6 +711,27 @@ then critical rows least important first. The reminder, the directive ledger,
 the PROGRESS digest and the footer are never cut. A cut is stated inside the
 injection (`core.prompts.TRIM_NOTE`), to the user, and in the manifest's
 `trimmed`, which `/cc-mem inject-show` prints.
+
+What arrives also has to SAY something (Unreleased). Each section cuts its
+items with the helpers in `core.progress`: `clip_text` cuts at a boundary and
+marks the cut `…`, `clip_ledger` keeps a ledger-shaped directive's statement
+and its NEWEST entries. Directives and the critical and timeline rows share
+their layer by `water_level` (an item under the fair cap keeps its size)
+with a floor no item is cut below; a row past the share is skipped, and the
+directives layer then ends with `core.prompts.DIRECTIVES_OMITTED_NOTE`
+("N of M directives shown"). Measured before, on a
+project with 2 285 topics: each topic was given `4 000 // 2 285` = 8
+characters, and the model received headings followed by `(no-L...`; one
+directive used as an append ledger printed whole; a long §1 pushed §2-§4 of
+the digest past its cut. Now topics are ranked (`session_start._rank_topics`:
+real summaries first, then critical-row count, recency, row count), each gets
+at most `_TOPIC_BODY_CAP` characters, and `core.prompts.TOPICS_OMITTED_NOTE`
+says how many were shown — with none shown that line stands alone, without
+the heading; a topic that cannot keep `MIN_USEFUL_BODY` characters of body
+is left out whole. The digest's four section bodies share its budget
+(`render_progress_digest(budget=)`), and the last-resort cut
+(`truncate_block`) drops a markdown heading it would leave bodiless, never a
+body line that merely opens with `#`.
 
 When the hook also has a line for the USER (`core.announce`, v2.17.0) the same
 text travels as `hookSpecificOutput.additionalContext` beside a
@@ -831,7 +862,7 @@ Both share the same SQLite database (`plan_active` and `progress` tables
 respectively) so they cannot drift out of sync with their source of truth.
 `write_plan_md` (`core/plan.py:817-867`) is a full rewrite from the row, and
 the generated file carries a DO-NOT-EDIT banner naming the SQL table and the
-three legitimate edit entries (`PLAN_MD_HEADER`, `core/prompts.py:113-121`).
+three legitimate edit entries (`PLAN_MD_HEADER`, `core/prompts.py:136-144`).
 
 ### Lifecycle
 
@@ -951,7 +982,7 @@ the v7 / v9 / v10 columns below):
 ```
 
 Valid `status` values: `pending`, `in_progress`, `done`, `blocked`, `skipped`
-(`_VALID_STATUSES`, `core/plan.py:113`). `normalize_structured` (`core/plan.py:156-240`) is
+(`_VALID_STATUSES`, `core/plan.py:114`). `normalize_structured` (`core/plan.py:156-240`) is
 defensive: it tolerates common LLM status aliases (`todo`→`pending`,
 `wip`/`doing`→`in_progress`, `complete`/`completed`→`done`), drops step entries
 with no title, and renumbers missing `id`s from their position.
@@ -981,7 +1012,7 @@ When `TodoWrite` is observed, `core.plan.sync_todos_to_steps`
    shingles (trigrams for non-CJK, bigrams for CJK runs) to every step's
    title.
 2. Pick the best-matching step IF similarity ≥ `MATCH_THRESHOLD` (0.35,
-   `core/plan.py:100`).
+   `core/plan.py:101`).
 3. Update the step's status from the todo's status, using
    (`_TODO_TO_STEP_STATUS`, `core/plan.py:280-287`):
    - `completed` → `done`

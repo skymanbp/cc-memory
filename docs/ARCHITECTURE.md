@@ -549,7 +549,7 @@ caller's responsibility, and there are exactly two shapes:
   wrote a row — inserted, merged, superseded or reinforced; a batch of pure
   skips renders nothing (`memory_writer.py:376`, v2.16.0). The Stop observer
   and the SessionStart retroactive save pass it (`stop.py:530`,
-  `session_start.py:712-716`); the sync PreCompact leg passes none and renders
+  `session_start.py:811-815`); the sync PreCompact leg passes none and renders
   once itself, after the rest of its state changes (`pre_compact.py:704`,
   `pre_compact.py:848`).
 - Single-shot callers call `regenerate_memory_index` explicitly:
@@ -665,8 +665,8 @@ SessionStart:
 ```
 
 Call signatures above are the real ones: `write_progress_md(db, project_id,
-memory_dir)` (`core/progress.py:611-750`).
-Call sites of `write_progress_md`: `pre_compact.py:806`, `stop.py:713`, `user_prompt.py:464`, `session_start.py:1413`, `mcp/server.py:727`, `cli/mem.py:1528`.
+memory_dir)` (`core/progress.py:759-898`).
+Call sites of `write_progress_md`: `pre_compact.py:806`, `stop.py:713`, `user_prompt.py:479`, `session_start.py:1535`, `mcp/server.py:727`, `cli/mem.py:1528`.
 See
 [docs/CONTRACTS.md](CONTRACTS.md#handoff-contract) for the PROGRESS.md
 schema.
@@ -681,7 +681,7 @@ successful run and the failure is invisible. The sync leg therefore writes
 (`pre_compact.py:876`) — including on its own error path (`pre_compact.py:931`),
 so an *errored* run is never reported as a *killed* one. `SessionStart` reports
 a surviving marker, but only once it is at least 10 minutes old, so a run still
-in flight is never mislabelled (`_build_footer`, `session_start.py:472-493`).
+in flight is never mislabelled (`_build_footer`, `session_start.py:576-709`).
 
 ### Transcript ownership: no fuzzy matching, ever (v2.5)
 
@@ -710,10 +710,10 @@ Three changes close it:
 2. The fuzzy fallback is **deleted**. A miss returns `None`. Callers must treat
    that as "no transcript", never as licence to guess.
 3. Ownership is checked positively. `_transcript_belongs_to`
-   (`session_start.py:1045-1062`) reads the `cwd` the transcript's own records carry
+   (`session_start.py:1171-1188`) reads the `cwd` the transcript's own records carry
    and is **fail-closed** — no `cwd`, no ingest — and gates `retroactive_save`
    after the bounded window load. The tier-3 mine uses the deliberately weaker
-   `_transcript_is_foreign` (`session_start.py:1065-1092`): absent `cwd` is allowed,
+   `_transcript_is_foreign` (`session_start.py:1164-1191`): absent `cwd` is allowed,
    a *different* `cwd` is refused. The two differ on purpose — retroactive save
    persists LLM-extracted memories forever and should demand proof, while
    tier-3 must still work for the cwd-less transcript shape
@@ -794,9 +794,9 @@ while the same token via Bearer + beta gets HTTP 200 (`core/auth.py:14-15`).
 `get_api_key()` is the single-credential back-compat view of that same list (it
 does not retry, `core/auth.py:83-116`); it also carries the `oauth_expired`
 signal behind SessionStart's "[WARNING: OAuth expired — LLM extraction,
-semantic de-dup, obsolescence check and topic summaries disabled]" footer (`_build_footer`, `session_start.py:509-510`). Hook callers use it to *supply*
+semantic de-dup, obsolescence check and topic summaries disabled]" footer (`_build_footer`, `session_start.py:576-709`). Hook callers use it to *supply*
 the credential passed into `call_llm`.
-The `get_api_key()` call sites: `pre_compact.py:213` (passed on at `:234`), `stop.py:416`, `session_start.py:1139`, `core/consolidate.py:483, 796, 1018`.
+The `get_api_key()` call sites: `pre_compact.py:213` (passed on at `:234`), `stop.py:416`, `session_start.py:1261`, `core/consolidate.py:483, 796, 1018`.
 
 Fall-through was added in v2.3.4 for a concrete failure: a dead env key (e.g.
 zero credit → HTTP 400) used to blackhole the healthy subscription token behind
@@ -913,7 +913,7 @@ Per-project state lives at `<project>/.ccm/`:
 
 Writers, for traceability: `MEMORY.md` ← `memory_writer.regenerate_memory_index`
 (`memory_writer.py:579-616`); `PROGRESS.md` ← `core.progress.write_progress_md`
-(`progress.py:611-750`); `PLAN.md` ← `core.plan.write_plan_md`
+(`progress.py:759-898`); `PLAN.md` ← `core.plan.write_plan_md`
 (`plan.py:817-867`); `.plan_history/` ← `core.plan.archive_plan` (`plan.py:1068-1134`);
 `.last_save.json` ← `pre_compact.main` (`pre_compact.py:866, 916`); `.last_inject.json` ← `session_start._write_inject_manifest`
 (through `core.atomic.write_atomic` since v2.16.0; `.last_save.json` keeps its
@@ -1235,7 +1235,7 @@ exist because they cannot import this module and must be kept in sync:
 
 Old v2.0 `SESSION_HANDOFF.md` files are renamed to `SESSION_HANDOFF.md.v2.bak`
 on first PreCompact under v2.1 (one-shot migration
-`core.progress.migrate_legacy_handoff`, `progress.py:808-826`).
+`core.progress.migrate_legacy_handoff`, `progress.py:956-974`).
 
 ---
 
