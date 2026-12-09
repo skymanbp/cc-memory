@@ -649,7 +649,7 @@ def section_7():
     check("a forged marker in a directive is neutralised on the way out",
           "<system-reminder>" not in ctx and "own the turn" in ctx,
           repr(ctx[max(0, ctx.find("forged")):ctx.find("forged") + 120]))
-    # Unreleased (INV-128): a long row is CUT to its fair share of the layer
+    # v2.19.0 (INV-128): a long row is CUT to its fair share of the layer
     # and marked, where it used to be skipped whole — a directive used as an
     # append ledger was either the whole layer or absent. The rows beside it
     # still ship.
@@ -670,7 +670,7 @@ def section_7():
     check("an over-budget row is skipped, not the layer (_LAYER_SKIP_NOTE)",
           _slugs == ["no-token-commit", "ship-weekly", "forged"]
           and "too-long" not in _small, str(_slugs))
-    # Unreleased (INV-128): a skipped row never vanishes unmarked — the
+    # v2.19.0 (INV-128): a skipped row never vanishes unmarked — the
     # layer's last line counts what was left out and names the command.
     from core.prompts import DIRECTIVES_OMITTED_NOTE
     check("the skipped row is counted in the layer's closing line",

@@ -2888,7 +2888,7 @@ def _user_prompt_seeds_the_first_real_request():
                  f"resume token was recorded as the session's opening signal, "
                  f"which the SessionStart RESUME PROTOCOL auto-executes")
             n += 1
-        # HARNESS TURNS are scaffolding too (Unreleased). Measured on a real
+        # HARNESS TURNS are scaffolding too (v2.19.0). Measured on a real
         # project: §1 was a `<browser_instruction># Claude in Chrome …` block
         # another plugin put into the first user turn, and a background
         # task's `[SYSTEM NOTIFICATION - NOT USER INPUT]` turn is filed as a
@@ -5759,7 +5759,7 @@ _BARE_TOPIC_RE = re.compile(r"^\*\*\[[^\]]+\]\*\*\s*\S{0,12}$")
 
 def _injection_items_keep_a_body(pkg):
     """(§10c) every item the injection shows has a body, and no item takes
-    its layer (Unreleased).
+    its layer (v2.19.0).
 
     Measured on a real project with 2 285 topics: the topics layer divided its
     share by the number of TOPICS, so each got `max(8, 4 000 // 2 285)` = 8

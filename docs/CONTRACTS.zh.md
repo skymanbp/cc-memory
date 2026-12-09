@@ -1,4 +1,4 @@
-<!-- i18n-source: CONTRACTS.md | sha256: 3af743d0633b6746 | version: 2.18.0 | translated: 2026-12-09 | translation: bea7f27c6ed35766 -->
+<!-- i18n-source: CONTRACTS.md | sha256: d7f60a6e410f1daa | version: 2.19.0 | translated: 2026-12-09 | translation: 94b776fd838b6f26 -->
 > [English](CONTRACTS.md) · **简体中文**
 
 # cc-memory — 契约（Contracts）
@@ -500,7 +500,7 @@ sid），每一行形如
      形态；仅仅以路径开头的请求保留它的斜杠。到 v2.13.2 为止，本钩子只是剥掉开头
      的 `/` 然后在第 1 回合播种剩下的东西，于是 `/ccm-load` 成了 §1（"ccm-load"），
      直到第一次压缩为止（v2.14.0）。
-   - **宿主**写的回合同样是脚手架（Unreleased）：以
+   - **宿主**写的回合同样是脚手架（v2.19.0）：以
      `core.privacy.HARNESS_TURN_PREFIXES` 开头的回合（后台任务的
      `[SYSTEM NOTIFICATION - NOT USER INPUT]`，只在开头匹配）整条为 ""；别的代码
      塞进用户回合的块（`<system-reminder>`、`<browser_instruction>`、
@@ -605,7 +605,7 @@ MEMORY.md 的 Read）。没有 PROGRESS.md 就没有这一块——在一个从�
 说明（`core.prompts.TRIM_NOTE`），也告诉用户，并记进清单的 `trimmed`，
 `/cc-mem inject-show` 会打印它。
 
-送到的内容还得**有话可说**（Unreleased）。每一节用 `core.progress` 里的工具截断
+送到的内容还得**有话可说**（v2.19.0）。每一节用 `core.progress` 里的工具截断
 条目：`clip_text` 在边界处截断并以 `…` 标出，`clip_ledger` 让台账形态的指令保留
 陈述和**最新**的条目。指令、关键记忆和时间线的条目按 `water_level` 分本层预算（低于
 公平上限的条目保持原长），并有一个下限，任何条目都不会被截到它以下；超出份额的条目

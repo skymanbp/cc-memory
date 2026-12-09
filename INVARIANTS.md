@@ -20,7 +20,7 @@ and is marked *ungated* on purpose.
 
 | Version | Recorded here as |
 |---|---|
-| Unreleased | INV-052, INV-053, INV-054, INV-064, INV-067, INV-126, INV-128, INV-129 |
+| v2.19.0 | INV-052, INV-053, INV-054, INV-064, INV-067, INV-126, INV-128, INV-129 |
 | v2.18.0 | INV-127 |
 | v2.17.0 | INV-053, INV-069, INV-123, INV-124, INV-125, INV-126 |
 | v2.16.0 | INV-001, INV-005, INV-010, INV-015, INV-016, INV-017, INV-018, INV-019, INV-020, INV-028, INV-030, INV-038, INV-041, INV-042, INV-043, INV-044, INV-045, INV-049, INV-050, INV-052, INV-053, INV-054, INV-055, INV-056, INV-057, INV-058, INV-059, INV-060, INV-061, INV-062, INV-063, INV-065, INV-069, INV-076, INV-081, INV-082, INV-088, INV-089, INV-094, INV-095, INV-096, INV-112, INV-121, INV-122 |
@@ -530,7 +530,7 @@ fair share of the layer (`render_directive_lines(cap=)`, INV-128) and PLAN.md
 prints every row whole. *Gate:*
 `tests/test_directive_enforcement.py` §7; `tests/test_surfaces.py` §10c;
 `falsify --case r12directiveinject` / `r12directiveplan` / `unrledgerclip`.
-*Source:* v2.12.2 §1; v2.16.0 B5; Unreleased.
+*Source:* v2.12.2 §1; v2.16.0 B5; v2.19.0.
 
 **INV-053 · The injection is budgeted, and the shares sum to one.**
 `session_start._DEFAULT_BUDGET` is 16 000 characters; `_LAYER_BUDGETS` divides it
@@ -539,7 +539,7 @@ footer 0.10. The shares bound each layer; the items inside a layer share it
 in turn (INV-128); the TOTAL is bounded separately, on
 the final string, by `_INJECTION_CEILING` (INV-126). *Gate:* `tests/smoke_test.py`
 § B1; `falsify --case layerbreak` / `footerbudget`. *Source:* v2.12.2; v2.16.0 B1;
-v2.17.0; Unreleased.
+v2.17.0; v2.19.0.
 
 **INV-054 · The PROGRESS layer is a §1-§4 digest of the row, not the file.**
 `core.progress.render_progress_digest` draws request, status, open todos
@@ -550,7 +550,7 @@ a project with a file and no row. The four section bodies share the layer's
 budget (`render_progress_digest(budget=)`), so a long §1 cannot push §2-§4 out
 (INV-128). *Gate:* `tests/smoke_test.py` § B1; `tests/test_surfaces.py` §10c;
 `falsify --case r16digest` / `unrdigestbudget`. *Source:* v2.16.0 B1;
-Unreleased.
+v2.19.0.
 
 **INV-055 · The handshake demands PROGRESS.md and nothing else.**
 `_build_forced_reminder` emits ONE numbered Read line; no PROGRESS.md means no
@@ -631,7 +631,7 @@ fires on the first NON-scaffolding prompt, recorded by a `cc_mem_seeded_`
 marker, never by the prompt marker being empty. A harness turn is
 scaffolding (INV-129). *Gate:*
 `tests/test_surfaces.py` §7; `falsify --case r14slashseed` / `r14seedturn1` /
-`r14seedprev`. *Source:* v2.14.0 §16; Unreleased.
+`r14seedprev`. *Source:* v2.14.0 §16; v2.19.0.
 
 **INV-129 · A turn the harness wrote is not the person's request and triggers
 no recall.** `user_prompt.strip_scaffolding` returns "" for a turn that OPENS
@@ -652,7 +652,7 @@ plugin had put into the first turn, and a background task's notification
 reached the recall as if it were a question. *Gate:* `tests/test_recall.py`
 §3f (each guarded turn paired with a control that DOES recall);
 `tests/test_surfaces.py` §7; `falsify --case unrharnessblocks` /
-`unrharnessturn` / `unrharnessbody` / `unrharnessbom`. *Source:* Unreleased.
+`unrharnessturn` / `unrharnessbody` / `unrharnessbom`. *Source:* v2.19.0.
 
 **INV-065 · A todo list is the LAST TodoWrite snapshot, and a plan is not a
 todo list.** PreCompact stores the latest snapshot only, with no fall-back to
@@ -709,7 +709,7 @@ kept out of the timeline; the cut is stated inside the injection
 (`core.prompts.TRIM_NOTE`) and to the user (`core.announce.trim_line`), and the
 manifest's `trimmed` names exactly what the shipped text left out. *Gate:*
 `tests/test_surfaces.py` §10; `falsify --case r17fitceiling` / `r17fitorder`.
-*Source:* v2.17.0; Unreleased.
+*Source:* v2.17.0; v2.19.0.
 
 **INV-128 · No heading reaches the model without a body, and no item takes
 its section.** The injected sections cut their items with the helpers in
@@ -737,7 +737,7 @@ are never changed. *Why:* on a project with 2 285 topics each topic got
 pushed §2-§4 of the digest past its cut. *Gate:* `tests/test_surfaces.py`
 §10c; `tests/test_directive_enforcement.py` §7; `falsify --case unrtopicbody` /
 `unrtopicrank` / `unrledgerclip` / `unrcritshare` / `unrdigestbudget` /
-`unrdirectivenote` / `unrheadingre`. *Source:* Unreleased.
+`unrdirectivenote` / `unrheadingre`. *Source:* v2.19.0.
 
 **INV-070 · A gate that only runs on clean machines measures clean machines.**
 `tests/test_surfaces.py` §7 counts `_is_container`'s probes rather than timing

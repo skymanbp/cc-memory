@@ -112,7 +112,7 @@ def strip_scaffolding(text: str) -> str:
     the text rather than a bool is what lets both callers share it: one stores
     the result, the other keeps scanning when it is empty.
 
-    A turn the HARNESS wrote is scaffolding too (Unreleased, N3/N4): one that
+    A turn the HARNESS wrote is scaffolding too (v2.19.0, N3/N4): one that
     opens with `core.privacy.HARNESS_TURN_PREFIXES` (a background task's
     `[SYSTEM NOTIFICATION - NOT USER INPUT]`) is "" whole, and the injected
     blocks in `_HARNESS_FAMILIES` (`<system-reminder>`,

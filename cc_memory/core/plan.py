@@ -615,7 +615,7 @@ def render_directive_lines(rows: Optional[List[Dict]],
                            cap: Optional[int] = None) -> List[Tuple[str, str]]:
     """`(slug, line)` per directive: constraints first, then most-repeated first.
 
-    `cap` (the injection layer's, Unreleased N2): each line in about that many
+    `cap` (the injection layer's, v2.19.0 N2): each line in about that many
     characters. A project may use `demand` as an append ledger — the
     statement, then ` · <date>: …` entries, newest last — and one such row
     printed whole used to take the layer's share. The demand is cut by

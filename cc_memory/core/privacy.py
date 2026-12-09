@@ -179,7 +179,7 @@ _HARNESS_FAMILIES = (
     ("<command-name>", "</command-name>"),
     ("<command-message>", "</command-message>"),
     ("<command-args>", "</command-args>"),
-    # Blocks the harness or another plugin puts into a user turn (Unreleased,
+    # Blocks the harness or another plugin puts into a user turn (v2.19.0,
     # N3). Measured on a real project: PROGRESS.md §1 "Current Request" was a
     # `<browser_instruction># Claude in Chrome browser automation …` block,
     # not anything the person typed, and a background task's
@@ -192,7 +192,7 @@ _HARNESS_FAMILIES = (
 )
 
 # Openings that mark a WHOLE user turn as the harness speaking, not the
-# person (Unreleased, N3/N4): Claude Code hands a background task's
+# person (v2.19.0, N3/N4): Claude Code hands a background task's
 # completion to the model as a user turn beginning with this line. Matched
 # only at the start of the turn (after leading whitespace), exactly as
 # spelled; anything else is the person's text and is treated as today.

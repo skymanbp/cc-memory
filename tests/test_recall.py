@@ -441,7 +441,7 @@ def section3_query_time_recall(tmp):
             ("no-signal", "ok", _subject),
             ("scaffolding", f"/cc-mem search {_subject}",
              f"cc-mem search {_subject}"),
-            # Harness turns (Unreleased): a background task's completion
+            # Harness turns (v2.19.0): a background task's completion
             # arrives as a user turn opening with this line, and its body
             # quotes whatever the task was about — measured reaching the
             # recall as if it were a question. The control is the same words

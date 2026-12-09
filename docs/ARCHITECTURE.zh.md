@@ -1,4 +1,4 @@
-<!-- i18n-source: ARCHITECTURE.md | sha256: aec5c78f4054fc34 | version: 2.18.0 | translated: 2026-12-09 | translation: 6a75cf6e82a55242 -->
+<!-- i18n-source: ARCHITECTURE.md | sha256: aec5c78f4054fc34 | version: 2.19.0 | translated: 2026-12-09 | translation: 6a75cf6e82a55242 -->
 > [English](ARCHITECTURE.md) · **简体中文**
 
 # cc-memory — 架构

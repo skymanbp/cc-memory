@@ -588,7 +588,7 @@ whitespace-flattened and truncated at 100 chars (`:578-607`).
      its slash. Through v2.13.2 the hook stripped the leading `/` and seeded
      whatever followed on turn 1, so `/ccm-load` became §1 ("ccm-load") until
      the first compaction (v2.14.0).
-   - A turn the HARNESS wrote is scaffolding too (Unreleased): one that opens
+   - A turn the HARNESS wrote is scaffolding too (v2.19.0): one that opens
      with `core.privacy.HARNESS_TURN_PREFIXES` (a background task's
      `[SYSTEM NOTIFICATION - NOT USER INPUT]`, matched at the start only) is
      "" whole, and the blocks other code injects into a user turn
@@ -712,7 +712,7 @@ the PROGRESS digest and the footer are never cut. A cut is stated inside the
 injection (`core.prompts.TRIM_NOTE`), to the user, and in the manifest's
 `trimmed`, which `/cc-mem inject-show` prints.
 
-What arrives also has to SAY something (Unreleased). Each section cuts its
+What arrives also has to SAY something (v2.19.0). Each section cuts its
 items with the helpers in `core.progress`: `clip_text` cuts at a boundary and
 marks the cut `…`, `clip_ledger` keeps a ledger-shaped directive's statement
 and its NEWEST entries. Directives and the critical and timeline rows share

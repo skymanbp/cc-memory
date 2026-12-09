@@ -206,7 +206,7 @@ _MAX_PROGRESS_BYTES = 256 * 1024
 _MAX_PLAN_STEPS_RENDERED = 8
 
 
-# ── Fitting text to a budget: the shared helpers (Unreleased, N5) ──────────
+# ── Fitting text to a budget: the shared helpers (v2.19.0, N5) ──────────
 # Every injected section had its own cut, and two shapes of the same defect
 # came out of them. A share divided by the number of ITEMS left each item a
 # few characters: measured on a project with 2 285 topics, the topics layer
@@ -660,7 +660,7 @@ def render_progress_digest(db: MemoryDB, project_id: int, prog: Dict,
     renderers as the file, so the two cannot disagree, and the assembled
     text is swept exactly as the file is.
 
-    `budget` (Unreleased, N5): the four section BODIES share it by
+    `budget` (v2.19.0, N5): the four section BODIES share it by
     `water_level`, each cut by `clip_text` and marked `…`, so every heading
     keeps a body and one long section — a pasted request, a status that
     grew for weeks — no longer pushes the sections after it past the cut

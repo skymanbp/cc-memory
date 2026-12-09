@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 2.18.x | ✅ |
-| < 2.18 | ❌ — upgrade; several fixes below are security-relevant |
+| 2.19.x | ✅ |
+| < 2.19 | ❌ — upgrade; several fixes below are security-relevant |
 
 ## Reporting a vulnerability
 

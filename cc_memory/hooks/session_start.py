@@ -140,7 +140,7 @@ _TRIM_FALLBACK_TOPIC, _TRIM_TIMELINE, _TRIM_TOPIC, _TRIM_CRITICAL = range(4)
 # them; one 10,000-character name used to empty the whole topics layer.
 _MAX_TOPIC_NAME = 80
 
-# Per-item caps under each layer's share (Unreleased, N1/N2/N5; the routine is
+# Per-item caps under each layer's share (v2.19.0, N1/N2/N5; the routine is
 # `core.progress.water_level` + `clip_text`). A topic's body is at most
 # `_TOPIC_BODY_CAP` characters, and a topic is printed only with at least
 # `MIN_USEFUL_BODY` of it, so `_MIN_TOPIC_ENTRY` is the smallest room worth
@@ -211,7 +211,7 @@ def _build_topics_layer(db, project_id, budget, drop=frozenset(),
         summary = neutralize_inline(str(t["content"]))
         head = f"**[{name}]** "
         # Each topic gets up to `_TOPIC_BODY_CAP` characters of body, never a
-        # share of the budget divided by the number of topics (Unreleased,
+        # share of the budget divided by the number of topics (v2.19.0,
         # N1): with 2 285 topics that share was 8 characters, and every line
         # the model got was a heading and `(no-L...`. A body that would have
         # to be cut below `MIN_USEFUL_BODY` leaves the topic out whole.
@@ -256,7 +256,7 @@ def _build_topics_layer(db, project_id, budget, drop=frozenset(),
 
 def _rank_topics(db, project_id, topics):
     """Topics most useful first — the order the layer fills and the ceiling
-    cuts from the bottom of (Unreleased, N1).
+    cuts from the bottom of (v2.19.0, N1).
 
     `get_topics` orders by `updated_at` alone, and a consolidation run
     stamps hundreds of topics in the same second, so the order inside that
@@ -320,7 +320,7 @@ def _build_critical_layer(db, project_id, budget, topic_names, covered_out=None,
     shown = set()
     taken = 0   # emitted + cut to the ceiling: a cut row keeps its slot
     scanned = 0
-    # One row may not eat the layer (Unreleased, N5): the eight slots share
+    # One row may not eat the layer (v2.19.0, N5): the eight slots share
     # the budget by `water_level`, so a short row prints whole and a long one
     # is cut to its fair part, with `…`.
     cap = water_level([len(str(m.get("content") or "")) + 16
@@ -376,7 +376,7 @@ def _build_timeline_layer(db, project_id, budget, shown_ids, mode_name="code",
     lines = ["### Recent", ""]
     used = 0
     injected = []
-    # The five full rows share what the short ones leave (Unreleased, N5):
+    # The five full rows share what the short ones leave (v2.19.0, N5):
     # one long row no longer takes the layer from the four beside it.
     short = sum(min(len(str(m.get("content") or "")), 63) + 16 for m in fresh[5:])
     cap = water_level([len(str(m.get("content") or "")) + 16 for m in fresh[:5]],
@@ -440,7 +440,7 @@ def _build_progress_preview(memory_dir, budget):
     # point of showing a preview, so `neutralize_markers`, not the inline form.
     text = neutralize_markers(text)
     # Trim to budget
-    # `truncate_block` (Unreleased, N5): a cut landing right after a `## `
+    # `truncate_block` (v2.19.0, N5): a cut landing right after a `## `
     # line no longer leaves that heading with nothing under it.
     text = truncate_block(text, budget,
                           f"…[truncated, read {MEMORY_DIRNAME}/PROGRESS.md]")
@@ -508,7 +508,7 @@ def _build_progress_digest(db, project_id, memory_dir, budget):
     if not prog:
         text = _build_progress_preview(memory_dir, budget)
         return text, ("file" if text else "")
-    # `budget` reaches the digest itself (Unreleased, N5): each section's body
+    # `budget` reaches the digest itself (v2.19.0, N5): each section's body
     # is cut to a fair share there, so a long §1 no longer pushes §2-§4 out;
     # the cut below is the last resort and drops a bodiless heading.
     text = render_progress_digest(db, project_id, prog, max_todos=10,
@@ -559,7 +559,7 @@ def _build_directives_layer(db, project_id, budget, stats_out=None):
     lines = ["### Standing directives (user intent — outlives every plan)", ""]
     used = sum(len(ln) + 1 for ln in lines)
     slugs = []
-    # Each row gets a FAIR cap (Unreleased, N2): one directive whose demand is
+    # Each row gets a FAIR cap (v2.19.0, N2): one directive whose demand is
     # an append ledger printed whole and took the layer. Short rows keep
     # their length, the long ones share the rest (`water_level`), and no row
     # is cut below `_DIRECTIVE_MIN_CAP` — past that the rows behind are
@@ -1057,7 +1057,7 @@ def build_context(memory_dir, db, project_id, project_name, current_session_id="
         "topic_covered_ids": sorted(covered),
         "n_injected_memories": len(all_ids),
         "directive_slugs": directive_slugs,
-        # Unreleased: how many rows are active and which shown ones were cut
+        # v2.19.0: how many rows are active and which shown ones were cut
         # with `…`, beside the slugs shown (the layer's closing line says so).
         "directives_total": directive_stats.get("total", len(directive_slugs)),
         "directives_clipped": directive_stats.get("clipped", []),

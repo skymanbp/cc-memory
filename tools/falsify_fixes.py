@@ -3479,7 +3479,7 @@ def _break_r17failline(root):
            "            pass  # BREAKAGE\n")
 
 
-# ── Unreleased: every injected item keeps a body; harness turns are no request ─
+# ── v2.19.0: every injected item keeps a body; harness turns are no request ─
 
 @case("unrtopicbody", ["tests/test_surfaces.py"],
       "give each topic a share of the layer divided by the number of topics "

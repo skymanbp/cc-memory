@@ -1,4 +1,4 @@
-<!-- i18n-source: README.md | sha256: 6b7e502a81042477 | version: 2.18.0 | translated: 2026-12-09 | translation: 5108be131c045de7 -->
+<!-- i18n-source: README.md | sha256: d62ef0f918e5bbde | version: 2.19.0 | translated: 2026-12-09 | translation: 3f083ed5c5f07765 -->
 > [English](README.md) · **简体中文**
 
 <div align="center">
@@ -7,7 +7,7 @@
 
 **cc-memory 给 Claude Code 一份挺得过上下文压缩和关掉终端的记忆，下一个会话动手前被强制先读它。**
 
-[![version](https://img.shields.io/badge/version-2.18.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-2.19.0-blue.svg)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.8%2B-blue.svg)](pyproject.toml)
 [![dependencies](https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg)](#运行要求)
@@ -41,6 +41,7 @@
 - [开发](#开发)
 - [故障排查](#故障排查)
 - [路线图与已知限制](#路线图与已知限制)
+- [v2.19.0 有什么新东西](#v2190-有什么新东西)
 - [v2.18.0 有什么新东西](#v2180-有什么新东西)
 - [v2.17.0 有什么新东西](#v2170-有什么新东西)
 - [文档地图](#文档地图)
@@ -888,6 +889,20 @@ Release，附上两个 exe，并以对应的 CHANGELOG 段落作为正文。与 
   `directive-*` 界面；面向多数据库机器的更丰富的 `paths` 式诊断。
 
 ---
+
+## v2.19.0 有什么新东西
+
+**会话开始注入的每一行都有内容，宿主写的回合也不会再被当成你的请求。**
+
+- **没有不带正文的标题。** 在有几千个主题的项目上，以前每个主题只分到几个字符，模型收到的是
+  主题名后面跟着 `(no-L...`。现在主题先排序（真摘要在前，再按含有的关键记忆数、新近程度），
+  每个最多保留 250 个字符，并有一行说明显示了多少个中的多少个、`/cc-mem topics` 能列出全部。
+- **没有哪一条独占一整节。** 被当作流水账用的指令保留陈述和最新的几条；一条很长的关键记忆或
+  PROGRESS §1 不再把其他内容挤出去。放不下的指令会在该层最后一行计数（`/cc-mem directive-list`
+  列出全部），注入清单也记下共有多少条、哪些被截断。
+- **宿主写的文字不是你的请求。** `<system-reminder>`、`<browser_instruction>`、
+  `<task-notification>` 块，以及以 `[SYSTEM NOTIFICATION - NOT USER INPUT]` 开头的回合
+  （前面带 BOM 也一样），不再成为 PROGRESS.md §1，也不再触发记忆召回。
 
 ## v2.18.0 有什么新东西
 

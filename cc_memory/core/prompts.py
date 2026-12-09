@@ -85,14 +85,14 @@ TRIM_NOTE = ("[cc-memory] trimmed {what} to fit Claude Code's 10 000-character "
              "hook limit; `/cc-mem inject-show` lists them.")
 
 # The topics layer shows the most useful topics that fit with a body
-# (Unreleased, N1); this line, the layer's last, says the rest exist and where
+# (v2.19.0, N1); this line, the layer's last, says the rest exist and where
 # they are. With no topic shown it is the whole layer, without the heading.
 TOPICS_OMITTED_NOTE = ("[cc-memory] {shown} of {total} topics shown, most useful "
                        "first; `/cc-mem topics` lists them all, "
                        "`/cc-mem inject-show` what this start showed.")
 
 # The directive ledger's last line when a row did not fit its share
-# (Unreleased): a standing directive never leaves the injection unmarked.
+# (v2.19.0): a standing directive never leaves the injection unmarked.
 DIRECTIVES_OMITTED_NOTE = ("[cc-memory] {shown} of {total} directives shown; "
                            "`/cc-mem directive-list` lists them all.")
 
